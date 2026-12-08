@@ -60,6 +60,13 @@ namespace geode
 
             std::vector< std::string > write(
                 const PolygonalSurface3D &surface ) const final;
+
+            /*!
+             * A surface is saveable when every polygon has at most 4
+             * vertices, the corners of a 3DFACE.
+             */
+            [[nodiscard]] bool is_saveable(
+                const PolygonalSurface3D &surface ) const final;
         };
     } // namespace internal
 } // namespace geode
