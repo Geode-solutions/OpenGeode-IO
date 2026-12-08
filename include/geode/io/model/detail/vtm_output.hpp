@@ -32,9 +32,12 @@
 #include <async++.h>
 
 #include <absl/container/fixed_array.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 
 #include <geode/basic/detail/geode_output_impl.hpp>
 #include <geode/basic/filename.hpp>
+#include <geode/basic/range.hpp>
 #include <geode/basic/uuid.hpp>
 
 #include <geode/mesh/core/edged_curve.hpp>
@@ -91,6 +94,7 @@ namespace geode
                 {
                     std::filesystem::create_directory( files_directory_ );
                 }
+                remove_previous_pieces();
                 add_file( to_string( filename ) );
             }
 
@@ -136,6 +140,68 @@ namespace geode
             }
 
         private:
+            /*!
+             * Removes the pieces written by a previous export to the same
+             * path: the new .vtm file would not reference them. Other files
+             * of the directory are kept.
+             */
+            void remove_previous_pieces() const
+            {
+                std::error_code error;
+                for( const auto& entry : std::filesystem::directory_iterator{
+                         files_directory_, error } )
+                {
+                    if( entry.is_regular_file( error )
+                        && is_piece( entry.path() ) )
+                    {
+                        std::filesystem::remove( entry.path(), error );
+                    }
+                }
+            }
+
+            static bool is_piece( const std::filesystem::path& path )
+            {
+                const auto extension = path.extension().string();
+                if( extension != ".vtp" && extension != ".vtu"
+                    && extension != ".vti" )
+                {
+                    return false;
+                }
+                const auto stem = path.stem().string();
+                for( const std::string_view component :
+                    { "Corner_", "Line_", "Surface_", "Block_" } )
+                {
+                    if( absl::StartsWith( stem, component ) )
+                    {
+                        return is_uuid( std::string_view{ stem }.substr(
+                            component.size() ) );
+                    }
+                }
+                return false;
+            }
+
+            static bool is_uuid( std::string_view string )
+            {
+                constexpr std::string_view PATTERN{
+                    "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                };
+                if( string.size() != PATTERN.size() )
+                {
+                    return false;
+                }
+                for( const auto index : Range{ PATTERN.size() } )
+                {
+                    const auto character = string[index];
+                    if( PATTERN[index] == '-'
+                            ? character != '-'
+                            : !absl::ascii_isxdigit( character ) )
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
             void write_corners( pugi::xml_node& corner_block )
             {
                 index_t counter{ 0 };
