@@ -580,6 +580,9 @@ namespace
         builder->create_polygon( { 0, 1, 2, 3 } );
         builder->create_polygon( { 1, 4, 2 } );
         const std::string output{ "polygonal_output.dxf" };
+        geode::OpenGeodeIOMeshException::test(
+            geode::is_polygonal_surface_saveable( *surface, output ),
+            "Quads and triangles should be saveable as DXF" );
         geode::save_polygonal_surface( *surface, output );
 
         const auto reloaded = geode::load_one(
@@ -616,6 +619,9 @@ namespace
         builder->create_point( geode::Point3D{ { 0, 1, 0 } } );
         builder->create_polygon( { 0, 1, 2, 3, 4 } );
         const std::string output{ "pentagon.dxf" };
+        geode::OpenGeodeIOMeshException::test(
+            !geode::is_polygonal_surface_saveable( *surface, output ),
+            "A pentagon should not be saveable as DXF" );
         try
         {
             geode::save_polygonal_surface( *surface, output );
