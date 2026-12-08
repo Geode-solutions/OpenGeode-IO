@@ -125,6 +125,40 @@ namespace
             "Saving a VTM file should not change the global log level" );
     }
 
+    /// A new export to the same path removes the pieces of the previous one
+    void test_overwrite( const geode::BRep& brep )
+    {
+        const auto first_files = geode::save_brep( brep, "overwrite.vtm" );
+        const std::string user_file{ "overwrite/user_file.vtp" };
+        std::ofstream{ user_file } << "kept";
+        geode::Section section;
+        geode::SectionBuilder section_builder{ section };
+        [[maybe_unused]] const auto& corner = section_builder.add_corner();
+        const auto files = geode::save_section( section, "overwrite.vtm" );
+        check_files( files, 1 );
+        for( const auto& file : first_files )
+        {
+            if( file != "overwrite.vtm" )
+            {
+                geode::OpenGeodeIOModelException::test(
+                    !std::filesystem::exists( file ), "Previous piece ", file,
+                    " should be removed" );
+            }
+        }
+        geode::OpenGeodeIOModelException::test(
+            std::filesystem::exists( user_file ),
+            "Files that are not pieces should be kept" );
+        geode::index_t nb_files{ 0 };
+        for( [[maybe_unused]] const auto& entry :
+            std::filesystem::directory_iterator{ "overwrite" } )
+        {
+            nb_files++;
+        }
+        geode::OpenGeodeIOModelException::test( nb_files == 2,
+            "Directory should hold the new piece and the user file, got ",
+            nb_files, " files" );
+    }
+
     void test_regular_grids()
     {
         geode::Section section;
@@ -174,6 +208,7 @@ int main()
         check_vtm_references( filename );
         check_vtm_references( filename2 );
         test_regular_grids();
+        test_overwrite( brep );
         test_log_level( brep );
 
         geode::Logger::info( "TEST SUCCESS" );
