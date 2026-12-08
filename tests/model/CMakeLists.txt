@@ -52,3 +52,13 @@ add_geode_test(
         ${PROJECT_NAME}::model
     ESSENTIAL
 )
+add_geode_test(
+    SOURCE "test-vtpc.cpp"
+    DEPENDENCIES
+        OpenGeode::basic
+        OpenGeode::mesh
+        OpenGeode::model
+        pugixml::pugixml
+        ${PROJECT_NAME}::mesh
+        ${PROJECT_NAME}::model
+)

@@ -29,12 +29,17 @@ add_geode_library(
         "svg_input.cpp"
         "vtm_section_output.cpp"
         "vtm_brep_output.cpp"
+        "vtpc_section_output.cpp"
+        "vtpc_brep_output.cpp"
     PUBLIC_HEADERS
         "common.hpp"
     ADVANCED_HEADERS
         "detail/vtm_output.hpp"
         "detail/vtm_section_output.hpp"
         "detail/vtm_brep_output.hpp"
+        "detail/vtpc_output.hpp"
+        "detail/vtpc_section_output.hpp"
+        "detail/vtpc_brep_output.hpp"
     INTERNAL_HEADERS
         "internal/msh_input.hpp"
         "internal/msh_output.hpp"
