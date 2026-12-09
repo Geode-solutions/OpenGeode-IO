@@ -18,8 +18,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# test-vtp uses the VTK CRS helpers, which need pugixml, also when the tests
-# are built against an installed OpenGeode-IO
+# test-vtp and test-vtu use the VTK CRS helpers, which need pugixml, also when
+# the tests are built against an installed OpenGeode-IO
 if(NOT TARGET pugixml::pugixml)
     find_package(pugixml REQUIRED CONFIG)
 endif()
@@ -109,6 +109,7 @@ add_geode_test(
         OpenGeode::basic
         OpenGeode::mesh
         ${PROJECT_NAME}::mesh
+        pugixml::pugixml
     ESSENTIAL
 )
 
