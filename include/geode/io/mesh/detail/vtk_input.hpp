@@ -36,6 +36,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -397,10 +398,16 @@ namespace geode
 
             void read_data( const pugi::xml_node& point_data,
                 const DataMapping& mapping,
-                AttributeManager& attribute_manager )
+                AttributeManager& attribute_manager,
+                const absl::flat_hash_set< std::string >& skipped_names = {} )
             {
                 for( const auto& data : point_data.children( "DataArray" ) )
                 {
+                    if( skipped_names.contains(
+                            data.attribute( "Name" ).value() ) )
+                    {
+                        continue;
+                    }
                     read_attribute_data( data, mapping, attribute_manager );
                 }
             }

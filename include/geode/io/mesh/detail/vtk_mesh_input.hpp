@@ -26,6 +26,7 @@
 #include <geode/io/mesh/common.hpp>
 
 #include <fstream>
+#include <optional>
 
 #include <pugixml.hpp>
 
@@ -34,6 +35,13 @@
 
 #include <geode/geometry/point.hpp>
 
+#include <geode/mesh/builder/coordinate_reference_system_manager_builder.hpp>
+#include <geode/mesh/builder/coordinate_reference_system_managers_builder.hpp>
+#include <geode/mesh/core/attribute_coordinate_reference_system.hpp>
+#include <geode/mesh/core/coordinate_reference_system_manager.hpp>
+#include <geode/mesh/core/internal/points_impl.hpp>
+
+#include <geode/io/mesh/detail/vtk_crs.hpp>
 #include <geode/io/mesh/detail/vtk_input.hpp>
 
 namespace geode
@@ -161,15 +169,36 @@ namespace geode
             }
 
         private:
+            // OpenGeode CRS metadata stored in the dataset FieldData
+            struct CRSMetadata
+            {
+                std::vector< std::string > crs_arrays;
+                std::vector< std::string > active_crs;
+            };
+
             void read_vtk_object( const pugi::xml_node& vtk_object ) final
             {
+                const auto field_data = vtk_object.child( "FieldData" );
+                CRSMetadata crs_metadata;
+                crs_metadata.crs_arrays = read_ascii_string_array(
+                    find_field_data_array( field_data, CRS_FIELD_DATA ) );
+                crs_metadata.active_crs =
+                    read_ascii_string_array( find_field_data_array(
+                        field_data, ACTIVE_CRS_FIELD_DATA ) );
                 for( const auto& piece : vtk_object.children( "Piece" ) )
                 {
                     this->add_mesh( Mesh::create( impl_ ) );
                     mesh_builder_ = MeshBuilder::create( this->mesh() );
-                    read_vtk_points( piece );
+                    read_vtk_points( piece, crs_metadata );
                     read_vtk_cells( piece );
                 }
+            }
+
+            static pugi::xml_node find_field_data_array(
+                const pugi::xml_node& field_data, std::string_view name )
+            {
+                return field_data.find_child_by_attribute(
+                    "DataArray", "Name", std::string{ name }.c_str() );
             }
 
             void is_vtk_object_loadable( const pugi::xml_node& vtk_object,
@@ -181,15 +210,164 @@ namespace geode
                 }
             }
 
-            void read_vtk_points( const pugi::xml_node& piece )
+            void read_vtk_points(
+                const pugi::xml_node& piece, const CRSMetadata& crs_metadata )
             {
                 const auto nb_points =
                     this->read_attribute( piece, "NumberOfPoints" );
                 build_points( piece, nb_points );
                 piece_nb_vertices_ = nb_points;
-                this->read_data( piece.child( "PointData" ),
-                    DataMapping{ nb_points },
-                    this->mesh().vertex_attribute_manager() );
+                const auto point_data = piece.child( "PointData" );
+                this->read_data( point_data, DataMapping{ nb_points },
+                    this->mesh().vertex_attribute_manager(),
+                    absl::flat_hash_set< std::string >{
+                        crs_metadata.crs_arrays.begin(),
+                        crs_metadata.crs_arrays.end() } );
+                build_crs( point_data, crs_metadata, nb_points );
+            }
+
+            void build_crs( const pugi::xml_node& point_data,
+                const CRSMetadata& crs_metadata,
+                index_t nb_points )
+            {
+                CoordinateReferenceSystemManagersBuilder3D crs_builder{
+                    this->mesh()
+                };
+                std::optional< std::string > active_name;
+                if( !crs_metadata.active_crs.empty() )
+                {
+                    if( const auto active = parse_crs_array_name(
+                            crs_metadata.active_crs.front() );
+                        active && active->first == 3
+                        && active->second
+                               != internal::PointsImpl< 3 >::POINTS_NAME )
+                    {
+                        active_name = active->second;
+                    }
+                }
+                // The active CRS coordinates are the <Points>, still stored in
+                // the default CRS at this stage
+                if( active_name
+                    && !this->mesh()
+                        .coordinate_reference_system_manager3D()
+                        .coordinate_reference_system_exists( *active_name ) )
+                {
+                    auto main_builder =
+                        crs_builder
+                            .coordinate_reference_system_manager_builder3D();
+                    register_crs< 3 >( main_builder, *active_name );
+                    const auto& points =
+                        this->mesh()
+                            .coordinate_reference_system_manager3D()
+                            .find_coordinate_reference_system(
+                                internal::PointsImpl< 3 >::POINTS_NAME );
+                    auto& active_crs = main_builder.coordinate_reference_system(
+                        *active_name );
+                    for( const auto v : Range{ nb_points } )
+                    {
+                        active_crs.set_point( v, points.point( v ) );
+                    }
+                }
+                for( const auto& array_name : crs_metadata.crs_arrays )
+                {
+                    const auto data = point_data.find_child_by_attribute(
+                        "DataArray", "Name", array_name.c_str() );
+                    const auto crs = parse_crs_array_name( array_name );
+                    if( !data || !crs )
+                    {
+                        continue;
+                    }
+                    const auto coordinates =
+                        this->template read_data_array< double >( data );
+                    if( coordinates.size()
+                        != 3 * static_cast< size_t >( nb_points ) )
+                    {
+                        Logger::warning( "[VTKInput::build_crs] DataArray ",
+                            array_name, " has ", coordinates.size(),
+                            " values instead of ", 3 * nb_points,
+                            " and has been skipped" );
+                        continue;
+                    }
+                    const auto& [dimension, name] = crs.value();
+                    if( dimension == 1 )
+                    {
+                        set_crs_points< 1 >(
+                            this->mesh()
+                                .coordinate_reference_system_manager1D(),
+                            crs_builder
+                                .coordinate_reference_system_manager_builder1D(),
+                            name, coordinates, nb_points );
+                    }
+                    else if( dimension == 2 )
+                    {
+                        set_crs_points< 2 >(
+                            this->mesh()
+                                .coordinate_reference_system_manager2D(),
+                            crs_builder
+                                .coordinate_reference_system_manager_builder2D(),
+                            name, coordinates, nb_points );
+                    }
+                    else
+                    {
+                        set_crs_points< 3 >(
+                            this->mesh()
+                                .coordinate_reference_system_manager3D(),
+                            crs_builder
+                                .coordinate_reference_system_manager_builder3D(),
+                            name, coordinates, nb_points );
+                    }
+                }
+                if( !active_name )
+                {
+                    return;
+                }
+                auto main_builder =
+                    crs_builder.coordinate_reference_system_manager_builder3D();
+                main_builder.set_active_coordinate_reference_system(
+                    *active_name );
+                if( absl::c_find( crs_metadata.crs_arrays,
+                        crs_array_name(
+                            3, internal::PointsImpl< 3 >::POINTS_NAME ) )
+                    == crs_metadata.crs_arrays.end() )
+                {
+                    main_builder.delete_coordinate_reference_system(
+                        internal::PointsImpl< 3 >::POINTS_NAME );
+                }
+            }
+
+            template < index_t dimension >
+            void register_crs(
+                CoordinateReferenceSystemManagerBuilder< dimension >& builder,
+                std::string_view name )
+            {
+                builder.register_coordinate_reference_system(
+                    name, std::make_shared<
+                              AttributeCoordinateReferenceSystem< dimension > >(
+                              this->mesh().vertex_attribute_manager(), name ) );
+            }
+
+            template < index_t dimension >
+            void set_crs_points(
+                const CoordinateReferenceSystemManager< dimension >& manager,
+                CoordinateReferenceSystemManagerBuilder< dimension > builder,
+                std::string_view name,
+                absl::Span< const double > coordinates,
+                index_t nb_points )
+            {
+                if( !manager.coordinate_reference_system_exists( name ) )
+                {
+                    register_crs< dimension >( builder, name );
+                }
+                auto& crs = builder.coordinate_reference_system( name );
+                for( const auto v : Range{ nb_points } )
+                {
+                    Point< dimension > point;
+                    for( const auto c : LRange{ dimension } )
+                    {
+                        point.set_value( c, coordinates[3 * v + c] );
+                    }
+                    crs.set_point( v, point );
+                }
             }
 
             virtual void read_vtk_cells( const pugi::xml_node& piece ) = 0;
