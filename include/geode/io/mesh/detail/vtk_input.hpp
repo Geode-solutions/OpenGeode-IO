@@ -194,7 +194,16 @@ namespace geode
             template < typename T >
             std::vector< T > read_data_array( const pugi::xml_node& data ) const
             {
-                const std::string_view type = data.attribute( "type" ).value();
+                return read_data_array< T >(
+                    data, data.attribute( "type" ).value() );
+            }
+
+            // Reads the data array as if its values were stored with the
+            // given VTK data type
+            template < typename T >
+            std::vector< T > read_data_array(
+                const pugi::xml_node& data, std::string_view type ) const
+            {
                 const auto format = data.attribute( "format" ).value();
                 if( match( format, "appended" ) )
                 {
@@ -750,9 +759,8 @@ namespace geode
                 const auto max_nb_bytes =
                     total_compressed_size * MAX_ZLIB_RATIO;
                 OpenGeodeIOMeshException::check_exception(
-                    max_nb_bytes >= block_size
-                        && nb_blocks - 1 <= max_nb_bytes / block_size,
-                    nullptr, OpenGeodeException::TYPE::data,
+                    nb_blocks - 1 <= max_nb_bytes / block_size, nullptr,
+                    OpenGeodeException::TYPE::data,
                     "[VTKInput::raw_block_data] Compressed block sizes are "
                     "inconsistent with compressed data size" );
                 const auto nb_bytes =

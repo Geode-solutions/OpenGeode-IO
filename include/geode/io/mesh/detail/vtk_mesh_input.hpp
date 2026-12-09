@@ -39,7 +39,6 @@
 #include <geode/mesh/builder/coordinate_reference_system_managers_builder.hpp>
 #include <geode/mesh/core/attribute_coordinate_reference_system.hpp>
 #include <geode/mesh/core/coordinate_reference_system_manager.hpp>
-#include <geode/mesh/core/internal/points_impl.hpp>
 
 #include <geode/io/mesh/detail/vtk_crs.hpp>
 #include <geode/io/mesh/detail/vtk_input.hpp>
@@ -169,22 +168,27 @@ namespace geode
             }
 
         private:
+            // CRS array listed in the OpenGeode_CRS FieldData
+            struct CRSArray
+            {
+                std::string array_name;
+                local_index_t dimension;
+                std::string name;
+            };
+
             // OpenGeode CRS metadata stored in the dataset FieldData
             struct CRSMetadata
             {
-                std::vector< std::string > crs_arrays;
-                std::vector< std::string > active_crs;
+                // Listed CRS arrays whose name is a valid CRS array name
+                std::vector< CRSArray > crs_arrays;
+                // Active 3D CRS, if it is not the default CRS
+                std::optional< std::string > active_name;
             };
 
             void read_vtk_object( const pugi::xml_node& vtk_object ) final
             {
-                const auto field_data = vtk_object.child( "FieldData" );
-                CRSMetadata crs_metadata;
-                crs_metadata.crs_arrays = read_ascii_string_array(
-                    find_field_data_array( field_data, CRS_FIELD_DATA ) );
-                crs_metadata.active_crs =
-                    read_ascii_string_array( find_field_data_array(
-                        field_data, ACTIVE_CRS_FIELD_DATA ) );
+                const auto crs_metadata =
+                    read_crs_metadata( vtk_object.child( "FieldData" ) );
                 for( const auto& piece : vtk_object.children( "Piece" ) )
                 {
                     this->add_mesh( Mesh::create( impl_ ) );
@@ -194,11 +198,103 @@ namespace geode
                 }
             }
 
+            CRSMetadata read_crs_metadata( const pugi::xml_node& field_data )
+            {
+                CRSMetadata crs_metadata;
+                for( auto& array_name :
+                    read_string_field_data( field_data, CRS_FIELD_DATA ) )
+                {
+                    auto crs = parse_crs_array_name( array_name );
+                    if( !crs )
+                    {
+                        warn_unparseable_crs_name( CRS_FIELD_DATA, array_name );
+                        continue;
+                    }
+                    crs_metadata.crs_arrays.push_back(
+                        { std::move( array_name ), crs->first,
+                            std::move( crs->second ) } );
+                }
+                const auto active_names =
+                    read_string_field_data( field_data, ACTIVE_CRS_FIELD_DATA );
+                if( active_names.empty() )
+                {
+                    return crs_metadata;
+                }
+                auto active = parse_crs_array_name( active_names.front() );
+                if( !active )
+                {
+                    warn_unparseable_crs_name(
+                        ACTIVE_CRS_FIELD_DATA, active_names.front() );
+                    return crs_metadata;
+                }
+                if( active->first == 3 && active->second != DEFAULT_CRS_NAME )
+                {
+                    crs_metadata.active_name = std::move( active->second );
+                }
+                return crs_metadata;
+            }
+
+            static void warn_unparseable_crs_name(
+                std::string_view field_data_name, std::string_view array_name )
+            {
+                Logger::warning( "[VTKInput::read_crs_metadata] ",
+                    field_data_name, " lists ", array_name,
+                    " which is not a CRS array name: it has been ignored" );
+            }
+
+            // Reads a String array of the FieldData, written either by
+            // OpenGeode (<DataArray>) or by VTK (<Array>). Metadata that
+            // cannot be read are ignored with a warning.
+            std::vector< std::string > read_string_field_data(
+                const pugi::xml_node& field_data, std::string_view name ) const
+            {
+                const auto data = find_field_data_array( field_data, name );
+                if( !data )
+                {
+                    return {};
+                }
+                if( !this->is_appended_offset_valid( data ) )
+                {
+                    Logger::warning( "[VTKInput::read_string_field_data] ",
+                        name,
+                        " has an invalid appended data offset and has been "
+                        "ignored" );
+                    return {};
+                }
+                try
+                {
+                    if( this->match(
+                            data.attribute( "format" ).value(), "ascii" ) )
+                    {
+                        return read_ascii_string_array( data );
+                    }
+                    // Binary and appended String arrays store the bytes of
+                    // each string ended by a 0
+                    return split_string_array_bytes(
+                        this->template read_data_array< uint8_t >(
+                            data, "UInt8" ) );
+                }
+                catch( const OpenGeodeException& exception )
+                {
+                    Logger::warning( "[VTKInput::read_string_field_data] ",
+                        name, " cannot be read and has been ignored: ",
+                        exception.what() );
+                    return {};
+                }
+            }
+
             static pugi::xml_node find_field_data_array(
                 const pugi::xml_node& field_data, std::string_view name )
             {
+                const auto name_string = to_string( name );
+                if( const auto data = field_data.find_child_by_attribute(
+                        "DataArray", "Name", name_string.c_str() ) )
+                {
+                    return data;
+                }
+                // VTK XML writer stores FieldData arrays in <Array> elements
                 return field_data.find_child_by_attribute(
-                    "DataArray", "Name", std::string{ name }.c_str() );
+                    "Array", "Name", name_string.c_str() );
             }
 
             void is_vtk_object_loadable( const pugi::xml_node& vtk_object,
@@ -218,11 +314,13 @@ namespace geode
                 build_points( piece, nb_points );
                 piece_nb_vertices_ = nb_points;
                 const auto point_data = piece.child( "PointData" );
+                absl::flat_hash_set< std::string > crs_array_names;
+                for( const auto& crs_array : crs_metadata.crs_arrays )
+                {
+                    crs_array_names.insert( crs_array.array_name );
+                }
                 this->read_data( point_data, DataMapping{ nb_points },
-                    this->mesh().vertex_attribute_manager(),
-                    absl::flat_hash_set< std::string >{
-                        crs_metadata.crs_arrays.begin(),
-                        crs_metadata.crs_arrays.end() } );
+                    this->mesh().vertex_attribute_manager(), crs_array_names );
                 build_crs( point_data, crs_metadata, nb_points );
             }
 
@@ -230,21 +328,12 @@ namespace geode
                 const CRSMetadata& crs_metadata,
                 index_t nb_points )
             {
+                static_assert( Mesh::dim == 3,
+                    "[VTKInput::build_crs] Only 3D meshes are supported" );
                 CoordinateReferenceSystemManagersBuilder3D crs_builder{
                     this->mesh()
                 };
-                std::optional< std::string > active_name;
-                if( !crs_metadata.active_crs.empty() )
-                {
-                    if( const auto active = parse_crs_array_name(
-                            crs_metadata.active_crs.front() );
-                        active && active->first == 3
-                        && active->second
-                               != internal::PointsImpl< 3 >::POINTS_NAME )
-                    {
-                        active_name = active->second;
-                    }
-                }
+                const auto& active_name = crs_metadata.active_name;
                 // The active CRS coordinates are the <Points>, still stored in
                 // the default CRS at this stage
                 if( active_name
@@ -260,7 +349,7 @@ namespace geode
                         this->mesh()
                             .coordinate_reference_system_manager3D()
                             .find_coordinate_reference_system(
-                                internal::PointsImpl< 3 >::POINTS_NAME );
+                                DEFAULT_CRS_NAME );
                     auto& active_crs = main_builder.coordinate_reference_system(
                         *active_name );
                     for( const auto v : Range{ nb_points } )
@@ -268,17 +357,27 @@ namespace geode
                         active_crs.set_point( v, points.point( v ) );
                     }
                 }
-                for( const auto& array_name : crs_metadata.crs_arrays )
+                for( const auto& crs_array : crs_metadata.crs_arrays )
                 {
+                    const auto& array_name = crs_array.array_name;
                     const auto data = point_data.find_child_by_attribute(
                         "DataArray", "Name", array_name.c_str() );
-                    const auto crs = parse_crs_array_name( array_name );
-                    if( !data || !crs )
+                    // Without points, the writer stores no CRS array: the
+                    // listed CRS is then registered without points
+                    std::vector< double > coordinates;
+                    if( data )
                     {
+                        coordinates =
+                            this->template read_data_array< double >( data );
+                    }
+                    else if( nb_points != 0 )
+                    {
+                        Logger::warning( "[VTKInput::build_crs] DataArray ",
+                            array_name,
+                            " is missing from PointData and has been "
+                            "skipped" );
                         continue;
                     }
-                    const auto coordinates =
-                        this->template read_data_array< double >( data );
                     if( coordinates.size()
                         != 3 * static_cast< size_t >( nb_points ) )
                     {
@@ -288,8 +387,8 @@ namespace geode
                             " and has been skipped" );
                         continue;
                     }
-                    const auto& [dimension, name] = crs.value();
-                    if( dimension == 1 )
+                    const auto& name = crs_array.name;
+                    if( crs_array.dimension == 1 )
                     {
                         set_crs_points< 1 >(
                             this->mesh()
@@ -298,7 +397,7 @@ namespace geode
                                 .coordinate_reference_system_manager_builder1D(),
                             name, coordinates, nb_points );
                     }
-                    else if( dimension == 2 )
+                    else if( crs_array.dimension == 2 )
                     {
                         set_crs_points< 2 >(
                             this->mesh()
@@ -325,13 +424,37 @@ namespace geode
                     crs_builder.coordinate_reference_system_manager_builder3D();
                 main_builder.set_active_coordinate_reference_system(
                     *active_name );
-                if( absl::c_find( crs_metadata.crs_arrays,
-                        crs_array_name(
-                            3, internal::PointsImpl< 3 >::POINTS_NAME ) )
-                    == crs_metadata.crs_arrays.end() )
+                if( absl::c_none_of( crs_metadata.crs_arrays,
+                        []( const CRSArray& crs_array ) {
+                            return crs_array.dimension == 3
+                                   && crs_array.name == DEFAULT_CRS_NAME;
+                        } ) )
                 {
-                    main_builder.delete_coordinate_reference_system(
-                        internal::PointsImpl< 3 >::POINTS_NAME );
+                    delete_default_crs( main_builder );
+                }
+            }
+
+            // Deletes the default CRS and its vertex attribute
+            void delete_default_crs(
+                CoordinateReferenceSystemManagerBuilder3D& main_builder )
+            {
+                const auto* default_crs =
+                    dynamic_cast< const AttributeCoordinateReferenceSystem3D* >(
+                        &this->mesh()
+                            .coordinate_reference_system_manager3D()
+                            .find_coordinate_reference_system(
+                                DEFAULT_CRS_NAME ) );
+                std::optional< uuid > attribute_id;
+                if( default_crs )
+                {
+                    attribute_id = default_crs->attribute_id();
+                }
+                main_builder.delete_coordinate_reference_system(
+                    DEFAULT_CRS_NAME );
+                if( attribute_id )
+                {
+                    this->mesh().vertex_attribute_manager().delete_attribute(
+                        attribute_id.value() );
                 }
             }
 
@@ -377,6 +500,11 @@ namespace geode
 
             void build_points( const pugi::xml_node& piece, index_t nb_points )
             {
+                if( nb_points == 0 )
+                {
+                    // An empty piece may have no Points DataArray
+                    return;
+                }
                 const auto points = read_points( piece, nb_points );
                 this->builder().create_vertices( nb_points );
                 for( const auto p : Range{ nb_points } )

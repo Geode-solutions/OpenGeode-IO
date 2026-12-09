@@ -1032,6 +1032,17 @@ void test_crs_export_empty()
                 data_array.attribute( "Name" ).value() ),
             "[TEST] An empty mesh should have no CRS PointData array" );
     }
+
+    const auto reload = geode::load_one(
+        geode::load_polygonal_surface< 3 >( "crs_export_empty.vtp" ),
+        "crs_export_empty.vtp" );
+    geode::OpenGeodeIOMeshException::test( reload->nb_vertices() == 0,
+        "[TEST] Reloaded empty surface should have no vertex" );
+    const auto& manager2D = reload->coordinate_reference_system_manager2D();
+    geode::OpenGeodeIOMeshException::test(
+        manager2D.nb_coordinate_reference_systems() == 1
+            && manager2D.coordinate_reference_system_exists( "map" ),
+        "[TEST] Reloaded empty surface should have the map CRS" );
 }
 
 template < geode::index_t dimension >
@@ -1054,12 +1065,10 @@ void check_crs_non_transferable( const geode::PolygonalSurface3D& surface,
     }
 }
 
-void test_crs_round_trip()
+// Checks a surface loaded from the file written by test_crs_export
+void check_crs_export_surface( const geode::PolygonalSurface3D& surface )
 {
-    const auto surface =
-        geode::load_one( geode::load_polygonal_surface< 3 >( "crs_export.vtp" ),
-            "crs_export.vtp" );
-    const auto& manager3D = surface->coordinate_reference_system_manager3D();
+    const auto& manager3D = surface.coordinate_reference_system_manager3D();
     auto names3D = manager3D.coordinate_reference_system_names();
     absl::c_sort( names3D );
     geode::OpenGeodeIOMeshException::test(
@@ -1067,11 +1076,11 @@ void test_crs_round_trip()
             == std::vector< std::string >{ "points", "utm" },
         "[TEST] Wrong 3D CRS names: ", absl::StrJoin( names3D, ", " ) );
     geode::OpenGeodeIOMeshException::test(
-        surface->main_coordinate_reference_system_manager()
+        surface.main_coordinate_reference_system_manager()
                 .active_coordinate_reference_system_name()
             == "utm",
         "[TEST] Active CRS should be utm" );
-    const auto& manager2D = surface->coordinate_reference_system_manager2D();
+    const auto& manager2D = surface.coordinate_reference_system_manager2D();
     geode::OpenGeodeIOMeshException::test(
         manager2D.nb_coordinate_reference_systems() == 1
             && manager2D.coordinate_reference_system_exists( "map" ),
@@ -1079,12 +1088,12 @@ void test_crs_round_trip()
     const std::array< geode::Point3D, 3 > original_points{ geode::Point3D{
                                                                { 0, 0, 0 } },
         geode::Point3D{ { 1, 0, 0 } }, geode::Point3D{ { 0, 1, 0 } } };
-    geode::OpenGeodeIOMeshException::test( surface->nb_vertices() == 3,
+    geode::OpenGeodeIOMeshException::test( surface.nb_vertices() == 3,
         "[TEST] Reloaded surface should have 3 vertices" );
     const auto& points = manager3D.find_coordinate_reference_system( "points" );
     const auto& utm = manager3D.find_coordinate_reference_system( "utm" );
     const auto& map = manager2D.find_coordinate_reference_system( "map" );
-    for( const auto v : geode::Range{ surface->nb_vertices() } )
+    for( const auto v : geode::Range{ surface.nb_vertices() } )
     {
         geode::OpenGeodeIOMeshException::test(
             points.point( v ) == original_points[v],
@@ -1095,21 +1104,101 @@ void test_crs_round_trip()
             map.point( v ) == geode::Point2D{ { 5. * v, -5. * v } },
             "[TEST] Wrong map CRS value at vertex ", v );
         geode::OpenGeodeIOMeshException::test(
-            surface->point( v ) == utm_point( v ),
+            surface.point( v ) == utm_point( v ),
             "[TEST] Mesh points should be the active CRS values" );
     }
-    const auto& vertex_manager = surface->vertex_attribute_manager();
+    const auto& vertex_manager = surface.vertex_attribute_manager();
     for( const auto name : { "CRS2D_map", "CRS3D_points" } )
     {
         geode::OpenGeodeIOMeshException::test(
             !has_attribute( vertex_manager, name ), "[TEST] CRS array ", name,
             " should not be loaded as attribute" );
     }
-    check_crs_non_transferable( *surface, manager3D );
-    check_crs_non_transferable( *surface, manager2D );
+    check_crs_non_transferable( surface, manager3D );
+    check_crs_non_transferable( surface, manager2D );
     geode::OpenGeodeIOMeshException::test(
         has_attribute( vertex_manager, "temperature" ),
         "[TEST] temperature attribute should be loaded" );
+}
+
+void test_crs_round_trip()
+{
+    const auto surface =
+        geode::load_one( geode::load_polygonal_surface< 3 >( "crs_export.vtp" ),
+            "crs_export.vtp" );
+    check_crs_export_surface( *surface );
+}
+
+void test_crs_resaved_by_vtk()
+{
+    // crs_export.vtp re-saved by VTK XML writer: the FieldData metadata are
+    // stored in <Array> elements, in binary and appended formats
+    for( const auto filename :
+        { "crs_export_resaved_binary.vtp", "crs_export_resaved_appended.vtp" } )
+    {
+        const auto file = absl::StrCat( geode::DATA_PATH, filename );
+        geode::Logger::info( "[TEST] Loading ", filename );
+        const auto surface = geode::load_one(
+            geode::load_polygonal_surface< 3 >( file ), filename );
+        check_crs_export_surface( *surface );
+    }
+}
+
+void test_crs_array_metadata()
+{
+    // FieldData metadata stored in <Array> elements in ascii format
+    const auto surface = load_file( "crs_array_metadata.vtp",
+        absl::StrCat( "<?xml version=\"1.0\"?>\n<VTKFile type=\"PolyData\" "
+                      "version=\"1.0\" byte_order=\"LittleEndian\">\n"
+                      "<PolyData>\n<FieldData><Array type=\"String\" "
+                      "Name=\"OpenGeode_CRS\" NumberOfTuples=\"1\" "
+                      "format=\"ascii\">67 82 83 50 68 95 109 97 112 "
+                      "0</Array><Array type=\"String\" "
+                      "Name=\"OpenGeode_active_CRS\" NumberOfTuples=\"1\" "
+                      "format=\"ascii\">67 82 83 51 68 95 117 116 109 "
+                      "0</Array></FieldData>\n<Piece NumberOfPoints=\"4\" "
+                      "NumberOfPolys=\"1\">\n",
+            ascii_points(), ascii_polys( "0 1 2", "3" ),
+            "<PointData><DataArray type=\"Float64\" Name=\"CRS2D_map\" "
+            "NumberOfComponents=\"3\" format=\"ascii\">0 0 0 1 1 0 2 2 0 3 3 "
+            "0</DataArray></PointData>\n</Piece>\n</PolyData>\n</"
+            "VTKFile>\n" ) );
+    const auto& manager2D = surface->coordinate_reference_system_manager2D();
+    geode::OpenGeodeIOMeshException::test(
+        manager2D.coordinate_reference_system_exists( "map" ),
+        "[TEST] map CRS should be read from <Array> metadata" );
+    const auto& map = manager2D.find_coordinate_reference_system( "map" );
+    geode::OpenGeodeIOMeshException::test(
+        map.point( 3 ) == geode::Point2D{ { 3, 3 } },
+        "[TEST] Wrong map CRS value" );
+    geode::OpenGeodeIOMeshException::test(
+        surface->main_coordinate_reference_system_manager()
+                .active_coordinate_reference_system_name()
+            == "utm",
+        "[TEST] Active CRS should be utm" );
+    geode::OpenGeodeIOMeshException::test(
+        !has_attribute( surface->vertex_attribute_manager(), "CRS2D_map" ),
+        "[TEST] CRS2D_map should not be loaded as attribute" );
+}
+
+void test_crs_unparseable_name()
+{
+    // A listed name that is not a CRS array name stays a normal attribute
+    const auto surface = load_file( "crs_unparseable_name.vtp",
+        absl::StrCat( "<?xml version=\"1.0\"?>\n<VTKFile type=\"PolyData\" "
+                      "version=\"1.0\" byte_order=\"LittleEndian\">\n"
+                      "<PolyData>\n<FieldData><DataArray type=\"String\" "
+                      "Name=\"OpenGeode_CRS\" NumberOfTuples=\"1\" "
+                      "format=\"ascii\">116 101 109 112 0</DataArray>"
+                      "</FieldData>\n<Piece NumberOfPoints=\"4\" "
+                      "NumberOfPolys=\"1\">\n",
+            ascii_points(), ascii_polys( "0 1 2", "3" ),
+            "<PointData><DataArray type=\"Float64\" Name=\"temp\" "
+            "format=\"ascii\">1 2 3 4</DataArray></PointData>\n</Piece>\n"
+            "</PolyData>\n</VTKFile>\n" ) );
+    geode::OpenGeodeIOMeshException::test(
+        has_attribute( surface->vertex_attribute_manager(), "temp" ),
+        "[TEST] Unparseable listed name should stay a normal attribute" );
 }
 
 void test_crs_without_metadata()
@@ -1154,6 +1243,9 @@ void test_crs_active_without_points()
     geode::OpenGeodeIOMeshException::test(
         surface->point( 3 ) == geode::Point3D{ { 1, 1, 0 } },
         "[TEST] utm CRS should have the Points coordinates" );
+    geode::OpenGeodeIOMeshException::test(
+        !has_attribute( surface->vertex_attribute_manager(), "points" ),
+        "[TEST] The dropped points CRS attribute should be deleted" );
 }
 
 int main()
@@ -1175,6 +1267,9 @@ int main()
         test_crs_round_trip();
         test_crs_without_metadata();
         test_crs_active_without_points();
+        test_crs_resaved_by_vtk();
+        test_crs_array_metadata();
+        test_crs_unparseable_name();
 
         std::vector< geode::uuid > first_vertex_attribute_ids;
         std::vector< geode::uuid > first_polygon_attribute_ids;

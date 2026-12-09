@@ -49,6 +49,9 @@ namespace geode
         // Name of the FieldData array listing the active CRS names
         inline constexpr std::string_view ACTIVE_CRS_FIELD_DATA =
             "OpenGeode_active_CRS";
+        // Name of the default CRS of a mesh, it matches the name used by
+        // OpenGeode for the CRS storing the mesh vertex coordinates
+        inline constexpr std::string_view DEFAULT_CRS_NAME = "points";
 
         // Name of the array storing the coordinates of a CRS:
         // "CRS<dimension>D_<crs_name>"
@@ -113,25 +116,14 @@ namespace geode
             data_array.text().set( content.c_str() );
         }
 
-        // Reads a VTK String DataArray in ascii format written by
-        // write_ascii_string_array. Returns an empty vector on a missing node.
-        inline std::vector< std::string > read_ascii_string_array(
-            const pugi::xml_node& data_array )
+        // Splits the bytes of a VTK String array: each string is ended by a 0
+        inline std::vector< std::string > split_string_array_bytes(
+            absl::Span< const uint8_t > bytes )
         {
             std::vector< std::string > values;
-            if( !data_array )
-            {
-                return values;
-            }
             std::string current;
-            for( const auto token : absl::StrSplit( data_array.child_value(),
-                     absl::ByAnyChar( " \t\n\r" ), absl::SkipEmpty() ) )
+            for( const auto byte : bytes )
             {
-                unsigned int byte;
-                OpenGeodeIOMeshException::check_exception(
-                    absl::SimpleAtoi( token, &byte ) && byte <= 255, nullptr,
-                    OpenGeodeException::TYPE::data,
-                    "[read_ascii_string_array] Invalid byte value: ", token );
                 if( byte == 0 )
                 {
                     values.push_back( std::move( current ) );
@@ -142,8 +134,31 @@ namespace geode
             }
             OpenGeodeIOMeshException::check_exception( current.empty(), nullptr,
                 OpenGeodeException::TYPE::data,
-                "[read_ascii_string_array] Last string is not ended by 0" );
+                "[split_string_array_bytes] Last string is not ended by 0" );
             return values;
+        }
+
+        // Reads a VTK String DataArray in ascii format written by
+        // write_ascii_string_array. Returns an empty vector on a missing node.
+        inline std::vector< std::string > read_ascii_string_array(
+            const pugi::xml_node& data_array )
+        {
+            if( !data_array )
+            {
+                return {};
+            }
+            std::vector< uint8_t > bytes;
+            for( const auto token : absl::StrSplit( data_array.child_value(),
+                     absl::ByAnyChar( " \t\n\r" ), absl::SkipEmpty() ) )
+            {
+                unsigned int byte;
+                OpenGeodeIOMeshException::check_exception(
+                    absl::SimpleAtoi( token, &byte ) && byte <= 255, nullptr,
+                    OpenGeodeException::TYPE::data,
+                    "[read_ascii_string_array] Invalid byte value: ", token );
+                bytes.push_back( static_cast< uint8_t >( byte ) );
+            }
+            return split_string_array_bytes( bytes );
         }
     } // namespace detail
 } // namespace geode
