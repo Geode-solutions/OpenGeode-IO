@@ -27,6 +27,7 @@
 
 #include <filesystem>
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
 #include <geode/basic/assert.hpp>
@@ -46,6 +47,7 @@
 #include <geode/mesh/io/polygonal_surface_output.hpp>
 
 #include <geode/io/mesh/common.hpp>
+#include <geode/io/mesh/detail/vtk_crs.hpp>
 
 void check( const geode::PolygonalSurface3D& surface,
     const std::array< geode::index_t, 2 >& test_answers,
@@ -812,6 +814,51 @@ void test_multiple_pieces()
         "Point data of the second piece should be loaded" );
 }
 
+void test_crs_names()
+{
+    geode::OpenGeodeIOMeshException::test(
+        geode::detail::crs_array_name( 2, "map" ) == "CRS2D_map",
+        "CRS array name should be CRS2D_map" );
+    const auto parsed = geode::detail::parse_crs_array_name( "CRS3D_utm 31" );
+    geode::OpenGeodeIOMeshException::test(
+        parsed && parsed->first == 3 && parsed->second == "utm 31",
+        "CRS3D_utm 31 should be parsed as dimension 3 and name utm 31" );
+    for( const auto invalid : { "CRS4D_x", "CRS3D_", "crs3D_x", "temperature",
+             "CRS0D_x", "CRS3X_x", "CRS" } )
+    {
+        geode::OpenGeodeIOMeshException::test(
+            !geode::detail::parse_crs_array_name( invalid ), "Array name ",
+            invalid, " should not be parsed as a CRS array name" );
+    }
+
+    pugi::xml_document document;
+    auto field_data = document.append_child( "FieldData" );
+    const std::vector< std::string > values{ "a b", "\xC3\xA9" };
+    geode::detail::write_ascii_string_array(
+        field_data, geode::detail::CRS_FIELD_DATA, values );
+    const auto data_array = field_data.child( "DataArray" );
+    geode::OpenGeodeIOMeshException::test(
+        std::string_view{ data_array.attribute( "type" ).value() } == "String"
+            && std::string_view{ data_array.attribute( "Name" ).value() }
+                   == "OpenGeode_CRS"
+            && data_array.attribute( "NumberOfTuples" ).as_uint() == 2
+            && std::string_view{ data_array.attribute( "format" ).value() }
+                   == "ascii",
+        "String DataArray attributes should be written" );
+    geode::OpenGeodeIOMeshException::test(
+        absl::StripAsciiWhitespace( data_array.child_value() )
+            == "97 32 98 0 195 169 0",
+        "String DataArray should contain unsigned bytes ended by 0, got: ",
+        data_array.child_value() );
+    geode::OpenGeodeIOMeshException::test(
+        geode::detail::read_ascii_string_array( data_array ) == values,
+        "String DataArray should be read back" );
+    geode::OpenGeodeIOMeshException::test(
+        geode::detail::read_ascii_string_array( field_data.child( "Missing" ) )
+            .empty(),
+        "Missing String DataArray should be read as empty" );
+}
+
 int main()
 {
     try
@@ -825,6 +872,7 @@ int main()
         test_appended_offset_out_of_range();
         test_empty_polygon();
         test_multiple_pieces();
+        test_crs_names();
 
         std::vector< geode::uuid > first_vertex_attribute_ids;
         std::vector< geode::uuid > first_polygon_attribute_ids;
