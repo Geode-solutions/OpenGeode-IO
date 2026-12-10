@@ -69,6 +69,7 @@ add_geode_library(
         "detail/dot_polygonal_output.hpp"
         "detail/dot_surface_output_impl.hpp"
         "detail/dot_triangulated_output.hpp"
+        "detail/vtk_crs.hpp"
         "detail/vtk_input.hpp"
         "detail/vtk_mesh_input.hpp"
         "detail/vtk_mesh_output.hpp"

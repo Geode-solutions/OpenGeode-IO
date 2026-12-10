@@ -32,8 +32,11 @@
 
 #include <geode/geometry/point.hpp>
 
+#include <geode/mesh/builder/coordinate_reference_system_manager_builder.hpp>
 #include <geode/mesh/builder/hybrid_solid_builder.hpp>
 #include <geode/mesh/builder/polyhedral_solid_builder.hpp>
+#include <geode/mesh/builder/tetrahedral_solid_builder.hpp>
+#include <geode/mesh/core/attribute_coordinate_reference_system.hpp>
 #include <geode/mesh/core/hybrid_solid.hpp>
 #include <geode/mesh/core/polyhedral_solid.hpp>
 #include <geode/mesh/core/tetrahedral_solid.hpp>
@@ -47,6 +50,7 @@
 #include <geode/mesh/io/triangulated_surface_output.hpp>
 
 #include <geode/io/mesh/common.hpp>
+#include <geode/io/mesh/detail/vtk_crs.hpp>
 
 void check( const geode::SolidMesh< 3 >& solid,
     const std::array< geode::index_t, 2 >& test_answers )
@@ -508,6 +512,65 @@ void test_polyhedral_round_trip()
     }
 }
 
+void test_crs_export()
+{
+    auto solid = geode::TetrahedralSolid3D::create();
+    auto builder = geode::TetrahedralSolidBuilder3D::create( *solid );
+    builder->create_point( geode::Point3D{ { 0, 0, 0 } } );
+    builder->create_point( geode::Point3D{ { 1, 0, 0 } } );
+    builder->create_point( geode::Point3D{ { 0, 1, 0 } } );
+    builder->create_point( geode::Point3D{ { 0, 0, 1 } } );
+    builder->create_tetrahedron( { 0, 1, 2, 3 } );
+    auto map_builder = builder->coordinate_reference_system_manager_builder2D();
+    map_builder.register_coordinate_reference_system( "map 2",
+        std::make_shared< geode::AttributeCoordinateReferenceSystem2D >(
+            solid->vertex_attribute_manager(), "map 2" ) );
+    auto& map = map_builder.coordinate_reference_system( "map 2" );
+    for( const auto v : geode::Range{ solid->nb_vertices() } )
+    {
+        map.set_point( v, geode::Point2D{ { 3. * v, 1. } } );
+    }
+    geode::save_tetrahedral_solid( *solid, "crs_export.vtu" );
+
+    std::ifstream file{ "crs_export.vtu", std::ios::binary };
+    std::string content{ std::istreambuf_iterator< char >{ file },
+        std::istreambuf_iterator< char >{} };
+    // The raw AppendedData is not XML: parse only what is before it
+    content.resize( content.find( "<AppendedData" ) );
+    content.append( "</VTKFile>" );
+    pugi::xml_document document;
+    geode::OpenGeodeIOMeshException::test(
+        document.load_buffer( content.data(), content.size() ),
+        "[TEST] crs_export.vtu should be a valid XML file" );
+    const auto grid = document.child( "VTKFile" ).child( "UnstructuredGrid" );
+    const auto point_data = grid.child( "Piece" ).child( "PointData" );
+    std::vector< std::string > point_data_names;
+    for( const auto& data_array : point_data.children( "DataArray" ) )
+    {
+        point_data_names.emplace_back( data_array.attribute( "Name" ).value() );
+        geode::OpenGeodeIOMeshException::test(
+            data_array.attribute( "NumberOfComponents" ).as_uint() == 3,
+            "[TEST] CRS array should have 3 components" );
+    }
+    geode::OpenGeodeIOMeshException::test(
+        point_data_names == std::vector< std::string >{ "CRS2D_map 2" },
+        "[TEST] PointData should only have the CRS2D_map 2 array" );
+    const auto field_data = grid.child( "FieldData" );
+    const auto crs_names = geode::detail::read_ascii_string_array(
+        field_data.find_child_by_attribute( "DataArray", "Name",
+            geode::to_string( geode::detail::CRS_FIELD_DATA ).c_str() ) );
+    geode::OpenGeodeIOMeshException::test(
+        crs_names == std::vector< std::string >{ "CRS2D_map 2" },
+        "[TEST] Wrong OpenGeode_CRS FieldData in VTU file" );
+    const auto active_names = geode::detail::read_ascii_string_array(
+        field_data.find_child_by_attribute( "DataArray", "Name",
+            geode::to_string( geode::detail::ACTIVE_CRS_FIELD_DATA )
+                .c_str() ) );
+    geode::OpenGeodeIOMeshException::test(
+        active_names == std::vector< std::string >{ "CRS3D_points" },
+        "[TEST] Wrong OpenGeode_active_CRS FieldData in VTU file" );
+}
+
 int main()
 {
     try
@@ -524,6 +587,7 @@ int main()
         test_hexahedron_and_voxel();
         test_vtk_polyhedron();
         test_polyhedral_round_trip();
+        test_crs_export();
 
         run_solid_test( "cone.vtu", { 580, 2197 }, 0.624858 );
         run_solid_test( "cone_append_encoded.vtu", { 580, 2197 }, 0.624858 );

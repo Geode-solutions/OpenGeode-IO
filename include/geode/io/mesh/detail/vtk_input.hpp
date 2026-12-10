@@ -36,6 +36,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -193,7 +194,16 @@ namespace geode
             template < typename T >
             std::vector< T > read_data_array( const pugi::xml_node& data ) const
             {
-                const std::string_view type = data.attribute( "type" ).value();
+                return read_data_array< T >(
+                    data, data.attribute( "type" ).value() );
+            }
+
+            // Reads the data array as if its values were stored with the
+            // given VTK data type
+            template < typename T >
+            std::vector< T > read_data_array(
+                const pugi::xml_node& data, std::string_view type ) const
+            {
                 const auto format = data.attribute( "format" ).value();
                 if( match( format, "appended" ) )
                 {
@@ -397,10 +407,16 @@ namespace geode
 
             void read_data( const pugi::xml_node& point_data,
                 const DataMapping& mapping,
-                AttributeManager& attribute_manager )
+                AttributeManager& attribute_manager,
+                const absl::flat_hash_set< std::string >& skipped_names = {} )
             {
                 for( const auto& data : point_data.children( "DataArray" ) )
                 {
+                    if( skipped_names.contains(
+                            data.attribute( "Name" ).value() ) )
+                    {
+                        continue;
+                    }
                     read_attribute_data( data, mapping, attribute_manager );
                 }
             }
@@ -743,9 +759,8 @@ namespace geode
                 const auto max_nb_bytes =
                     total_compressed_size * MAX_ZLIB_RATIO;
                 OpenGeodeIOMeshException::check_exception(
-                    max_nb_bytes >= block_size
-                        && nb_blocks - 1 <= max_nb_bytes / block_size,
-                    nullptr, OpenGeodeException::TYPE::data,
+                    nb_blocks - 1 <= max_nb_bytes / block_size, nullptr,
+                    OpenGeodeException::TYPE::data,
                     "[VTKInput::raw_block_data] Compressed block sizes are "
                     "inconsistent with compressed data size" );
                 const auto nb_bytes =
