@@ -1,0 +1,89 @@
+<?xml version="1.0"?>
+<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian" header_type="UInt32" compressor="vtkZLibDataCompressor">
+  <PolyData>
+    <FieldData>
+      <Array type="String" Name="OpenGeode_CRS" NumberOfTuples="2" format="binary">
+        AQAAAACAAAAXAAAAHwAAAA==eJxzDgo2conPTSxgcA4KNnaJL8jPzCspZgAAVVEHVw==
+      </Array>
+      <Array type="String" Name="OpenGeode_active_CRS" NumberOfTuples="1" format="binary">
+        AQAAAACAAAAKAAAAEgAAAA==eJxzDgo2dokvLcllAAARBAMV
+      </Array>
+    </FieldData>
+    <Piece NumberOfPoints="3" NumberOfVerts="0" NumberOfLines="0" NumberOfStrips="0" NumberOfPolys="1">
+      <PointData>
+        <DataArray type="Float64" Name="temperature" format="binary" RangeMin="20" RangeMax="22">
+          AQAAAACAAAAYAAAAFAAAAA==eJxjYAABEwcwxWAKpc0cAAz+AWA=
+        </DataArray>
+        <DataArray type="Float64" Name="CRS2D_map" NumberOfComponents="3" format="binary" RangeMin="0" RangeMax="14.142135623730951">
+          AQAAAACAAABIAAAAGwAAAA==eJxjYEABDahcEQcofQBVXAUqrgIXBwBUqALx
+          <InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+            <Value index="0">
+              0
+            </Value>
+            <Value index="1">
+              14.142135624
+            </Value>
+          </InformationKey>
+        </DataArray>
+        <DataArray type="Float64" Name="CRS3D_points" NumberOfComponents="3" format="binary" RangeMin="0" RangeMax="1">
+          AQAAAACAAABIAAAAEgAAAA==eJxjYMAHPtjjlUaSBwA9VgJf
+          <InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+            <Value index="0">
+              0
+            </Value>
+            <Value index="1">
+              1
+            </Value>
+          </InformationKey>
+        </DataArray>
+      </PointData>
+      <CellData>
+      </CellData>
+      <Points>
+        <DataArray type="Float64" Name="Points" NumberOfComponents="3" format="binary" RangeMin="2236.0903380677623" RangeMax="2240.5624293913347">
+          AQAAAACAAABIAAAAIwAAAA==eJxjYAACh34HBjA9H0IzqEBoD6i4B5p4AFQ8ACEOABobB+c=
+          <InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+            <Value index="0">
+              2236.0903381
+            </Value>
+            <Value index="1">
+              2240.5624294
+            </Value>
+          </InformationKey>
+        </DataArray>
+      </Points>
+      <Verts>
+        <DataArray type="Int64" Name="connectivity" format="binary" RangeMin="1e+299" RangeMax="-1e+299">
+          AAAAAACAAAAAAAAA
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="binary" RangeMin="1e+299" RangeMax="-1e+299">
+          AAAAAACAAAAAAAAA
+        </DataArray>
+      </Verts>
+      <Lines>
+        <DataArray type="Int64" Name="connectivity" format="binary" RangeMin="1e+299" RangeMax="-1e+299">
+          AAAAAACAAAAAAAAA
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="binary" RangeMin="1e+299" RangeMax="-1e+299">
+          AAAAAACAAAAAAAAA
+        </DataArray>
+      </Lines>
+      <Strips>
+        <DataArray type="Int64" Name="connectivity" format="binary" RangeMin="1e+299" RangeMax="-1e+299">
+          AAAAAACAAAAAAAAA
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="binary" RangeMin="1e+299" RangeMax="-1e+299">
+          AAAAAACAAAAAAAAA
+        </DataArray>
+      </Strips>
+      <Polys>
+        <DataArray type="Int64" Name="connectivity" format="binary" RangeMin="0" RangeMax="2">
+          AQAAAACAAAAYAAAAEAAAAA==eJxjYIAARijNBKUBADgABA==
+        </DataArray>
+        <DataArray type="Int64" Name="offsets" format="binary" RangeMin="3" RangeMax="3">
+          AQAAAACAAAAIAAAACwAAAA==eJxjZoAAAAAgAAQ=
+        </DataArray>
+      </Polys>
+    </Piece>
+  </PolyData>
+</VTKFile>
