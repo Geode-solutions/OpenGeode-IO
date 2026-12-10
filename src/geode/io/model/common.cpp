@@ -31,6 +31,8 @@
 
 #include <geode/io/model/detail/vtm_brep_output.hpp>
 #include <geode/io/model/detail/vtm_section_output.hpp>
+#include <geode/io/model/detail/vtpc_brep_output.hpp>
+#include <geode/io/model/detail/vtpc_section_output.hpp>
 #include <geode/io/model/internal/gid_output.hpp>
 #include <geode/io/model/internal/msh_input.hpp>
 #include <geode/io/model/internal/msh_output.hpp>
@@ -53,6 +55,9 @@ namespace
             geode::detail::VTMBRepOutput >(
             geode::to_string( geode::detail::VTMBRepOutput::extension() ) );
         geode::BRepOutputFactory::register_creator<
+            geode::detail::VTPCBRepOutput >(
+            geode::to_string( geode::detail::VTPCBRepOutput::extension() ) );
+        geode::BRepOutputFactory::register_creator<
             geode::internal::GIDOutput >(
             geode::to_string( geode::internal::GIDOutput::extension() ) );
     }
@@ -69,6 +74,9 @@ namespace
         geode::SectionOutputFactory::register_creator<
             geode::detail::VTMSectionOutput >(
             geode::to_string( geode::detail::VTMSectionOutput::extension() ) );
+        geode::SectionOutputFactory::register_creator<
+            geode::detail::VTPCSectionOutput >(
+            geode::to_string( geode::detail::VTPCSectionOutput::extension() ) );
     }
 } // namespace
 

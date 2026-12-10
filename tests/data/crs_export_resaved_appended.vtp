@@ -1,0 +1,68 @@
+<?xml version="1.0"?>
+<VTKFile type="PolyData" version="0.1" byte_order="LittleEndian" header_type="UInt32" compressor="vtkZLibDataCompressor">
+  <PolyData>
+    <FieldData>
+      <Array type="String" Name="OpenGeode_CRS" NumberOfTuples="2" format="appended" offset="0"                   />
+      <Array type="String" Name="OpenGeode_active_CRS" NumberOfTuples="1" format="appended" offset="68"                  />
+    </FieldData>
+    <Piece NumberOfPoints="3"                    NumberOfVerts="0"                    NumberOfLines="0"                    NumberOfStrips="0"                    NumberOfPolys="1"                   >
+      <PointData>
+        <DataArray type="Float64" Name="temperature" format="appended" RangeMin="20"                   RangeMax="22"                   offset="116"                 >
+        </DataArray>
+        <DataArray type="Float64" Name="CRS2D_map" NumberOfComponents="3" format="appended" RangeMin="0"                    RangeMax="14.142135624"         offset="168"                 >
+          <InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+            <Value index="0">
+              0
+            </Value>
+            <Value index="1">
+              14.142135624
+            </Value>
+          </InformationKey>
+        </DataArray>
+        <DataArray type="Float64" Name="CRS3D_points" NumberOfComponents="3" format="appended" RangeMin="0"                    RangeMax="1"                    offset="228"                 >
+          <InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+            <Value index="0">
+              0
+            </Value>
+            <Value index="1">
+              1
+            </Value>
+          </InformationKey>
+        </DataArray>
+      </PointData>
+      <CellData>
+      </CellData>
+      <Points>
+        <DataArray type="Float64" Name="Points" NumberOfComponents="3" format="appended" RangeMin="2236.0903381"         RangeMax="2240.5624294"         offset="276"                 >
+          <InformationKey name="L2_NORM_RANGE" location="vtkDataArray" length="2">
+            <Value index="0">
+              2236.0903381
+            </Value>
+            <Value index="1">
+              2240.5624294
+            </Value>
+          </InformationKey>
+        </DataArray>
+      </Points>
+      <Verts>
+        <DataArray type="Int64" Name="connectivity" format="appended" RangeMin=""                     RangeMax=""                     offset="348"                 />
+        <DataArray type="Int64" Name="offsets" format="appended" RangeMin=""                     RangeMax=""                     offset="364"                 />
+      </Verts>
+      <Lines>
+        <DataArray type="Int64" Name="connectivity" format="appended" RangeMin=""                     RangeMax=""                     offset="380"                 />
+        <DataArray type="Int64" Name="offsets" format="appended" RangeMin=""                     RangeMax=""                     offset="396"                 />
+      </Lines>
+      <Strips>
+        <DataArray type="Int64" Name="connectivity" format="appended" RangeMin=""                     RangeMax=""                     offset="412"                 />
+        <DataArray type="Int64" Name="offsets" format="appended" RangeMin=""                     RangeMax=""                     offset="428"                 />
+      </Strips>
+      <Polys>
+        <DataArray type="Int64" Name="connectivity" format="appended" RangeMin=""                     RangeMax=""                     offset="444"                 />
+        <DataArray type="Int64" Name="offsets" format="appended" RangeMin=""                     RangeMax=""                     offset="492"                 />
+      </Polys>
+    </Piece>
+  </PolyData>
+  <AppendedData encoding="base64">
+   _AQAAAACAAAAXAAAAHwAAAA==eJxzDgo2conPTSxgcA4KNnaJL8jPzCspZgAAVVEHVw==AQAAAACAAAAKAAAAEgAAAA==eJxzDgo2dokvLcllAAARBAMVAQAAAACAAAAYAAAAFAAAAA==eJxjYAABEwcwxWAKpc0cAAz+AWA=AQAAAACAAABIAAAAGwAAAA==eJxjYEABDahcEQcofQBVXAUqrgIXBwBUqALxAQAAAACAAABIAAAAEgAAAA==eJxjYMAHPtjjlUaSBwA9VgJfAQAAAACAAABIAAAAIwAAAA==eJxjYAACh34HBjA9H0IzqEBoD6i4B5p4AFQ8ACEOABobB+c=AAAAAACAAAAAAAAAAAAAAACAAAAAAAAAAAAAAACAAAAAAAAAAAAAAACAAAAAAAAAAAAAAACAAAAAAAAAAAAAAACAAAAAAAAAAQAAAACAAAAYAAAAEAAAAA==eJxjYIAARijNBKUBADgABA==AQAAAACAAAAIAAAACwAAAA==eJxjZoAAAAAgAAQ=
+  </AppendedData>
+</VTKFile>
