@@ -231,9 +231,9 @@ namespace
             geode::load_one( geode::load_brep( brep_filename ), brep_filename );
         const auto nb_components = brep.nb_corners() + brep.nb_lines()
                                    + brep.nb_surfaces() + brep.nb_blocks();
-        check_files( geode::save_brep( brep, "mss.vtpc" ), nb_components );
+        check_files( geode::save_brep( brep, "vtpc_mss.vtpc" ), nb_components );
         VTPCContent content;
-        load_vtpc( "mss.vtpc", content );
+        load_vtpc( "vtpc_mss.vtpc", content );
         check_assembly( content, brep, nb_components );
         const auto root = content.assembly.child( "assembly" );
         geode::OpenGeodeIOModelException::test(
@@ -259,10 +259,11 @@ namespace
             geode::load_section( section_filename ), section_filename );
         const auto nb_components =
             section.nb_corners() + section.nb_lines() + section.nb_surfaces();
-        check_files( geode::save_section( section, "mss_cut_section.vtpc" ),
+        check_files(
+            geode::save_section( section, "vtpc_mss_cut_section.vtpc" ),
             nb_components );
         VTPCContent content;
-        load_vtpc( "mss_cut_section.vtpc", content );
+        load_vtpc( "vtpc_mss_cut_section.vtpc", content );
         check_assembly( content, section, nb_components );
         const auto root = content.assembly.child( "assembly" );
         geode::OpenGeodeIOModelException::test(
@@ -351,9 +352,9 @@ namespace
                 geode::RegularGrid3D::type_name_static() ) ) );
         brep_builder.block_mesh_builder< geode::RegularGrid3D >( block )
             ->initialize_grid( geode::Point3D{ { 0, 0, 0 } }, { 2, 2, 2 }, 1 );
-        check_files( geode::save_brep( brep, "grid_brep.vtpc" ), 1 );
+        check_files( geode::save_brep( brep, "vtpc_grid_brep.vtpc" ), 1 );
         VTPCContent content;
-        load_vtpc( "grid_brep.vtpc", content );
+        load_vtpc( "vtpc_grid_brep.vtpc", content );
         const std::string_view file{ content.collection.child( "Partitions" )
                 .child( "DataSet" )
                 .attribute( "file" )
