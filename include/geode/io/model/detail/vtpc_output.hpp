@@ -85,7 +85,8 @@ namespace geode
         /*!
          * Writes a model as a vtkPartitionedDataSetCollection: one partition
          * per component and a vtkDataAssembly describing the model
-         * components and collections.
+         * components and collections. Surfaces are written from dimension 2
+         * and blocks in dimension 3 only.
          * Derived classes override write_assembly_groups to add their own
          * collection groups.
          */
@@ -203,9 +204,12 @@ namespace geode
                     model.corners() );
                 add_assembly_datasets(
                     add_assembly_group( components, "Lines" ), model.lines() );
-                add_assembly_datasets(
-                    add_assembly_group( components, "Surfaces" ),
-                    model.surfaces() );
+                if constexpr( dimension >= 2 )
+                {
+                    add_assembly_datasets(
+                        add_assembly_group( components, "Surfaces" ),
+                        model.surfaces() );
+                }
                 if constexpr( dimension == 3 )
                 {
                     add_assembly_datasets(
@@ -226,11 +230,14 @@ namespace geode
                     [&model]( const auto& collection ) {
                         return model.line_collection_items( collection );
                     } );
-                add_assembly_collections( assembly_root, "SurfaceCollections",
-                    model.surface_collections(),
-                    [&model]( const auto& collection ) {
-                        return model.surface_collection_items( collection );
-                    } );
+                if constexpr( dimension >= 2 )
+                {
+                    add_assembly_collections( assembly_root,
+                        "SurfaceCollections", model.surface_collections(),
+                        [&model]( const auto& collection ) {
+                            return model.surface_collection_items( collection );
+                        } );
+                }
                 if constexpr( dimension == 3 )
                 {
                     add_assembly_collections( assembly_root, "BlockCollections",
@@ -269,8 +276,11 @@ namespace geode
                 this->write_components(
                     this->mesh().corners(), write_partition );
                 this->write_components( this->mesh().lines(), write_partition );
-                this->write_components(
-                    this->mesh().surfaces(), write_partition );
+                if constexpr( dimension >= 2 )
+                {
+                    this->write_components(
+                        this->mesh().surfaces(), write_partition );
+                }
                 if constexpr( dimension == 3 )
                 {
                     this->write_components(

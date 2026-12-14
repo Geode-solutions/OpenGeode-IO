@@ -23,7 +23,9 @@
 
 #include <geode/tests_config.hpp>
 
+#include <array>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -43,10 +45,15 @@
 #include <geode/geometry/point.hpp>
 #include <geode/geometry/vector.hpp>
 
+#include <geode/mesh/builder/edged_curve_builder.hpp>
+#include <geode/mesh/builder/point_set_builder.hpp>
 #include <geode/mesh/builder/regular_grid_solid_builder.hpp>
+#include <geode/mesh/core/edged_curve.hpp>
 #include <geode/mesh/core/mesh_factory.hpp>
 #include <geode/mesh/core/regular_grid_solid.hpp>
 
+#include <geode/model/helpers/component_mesh_point3d.hpp>
+#include <geode/model/helpers/convert_to_wire.hpp>
 #include <geode/model/mixin/core/block.hpp>
 #include <geode/model/mixin/core/corner.hpp>
 #include <geode/model/mixin/core/corner_collection.hpp>
@@ -56,14 +63,18 @@
 #include <geode/model/mixin/core/surface.hpp>
 #include <geode/model/mixin/core/surface_collection.hpp>
 #include <geode/model/representation/builder/brep_builder.hpp>
+#include <geode/model/representation/builder/wire_builder.hpp>
 #include <geode/model/representation/core/brep.hpp>
 #include <geode/model/representation/core/section.hpp>
+#include <geode/model/representation/core/wire.hpp>
 #include <geode/model/representation/io/brep_input.hpp>
 #include <geode/model/representation/io/brep_output.hpp>
 #include <geode/model/representation/io/section_input.hpp>
 #include <geode/model/representation/io/section_output.hpp>
+#include <geode/model/representation/io/wire_output.hpp>
 
 #include <geode/io/mesh/common.hpp>
+#include <geode/io/mesh/detail/vtk_crs.hpp>
 #include <geode/io/model/common.hpp>
 
 namespace
@@ -216,9 +227,18 @@ namespace
             "Wrong assembly root" );
         const auto components = root.child( "Components" );
         geode::OpenGeodeIOModelException::test(
-            nb_datasets( components.child( "Surfaces" ) )
-                == model.nb_surfaces(),
-            "Components/Surfaces should hold every surface" );
+            nb_datasets( components.child( "Corners" ) ) == model.nb_corners()
+                && nb_datasets( components.child( "Lines" ) )
+                       == model.nb_lines(),
+            "Components/Corners and Components/Lines should hold every "
+            "corner and line" );
+        if constexpr( Model::dim >= 2 )
+        {
+            geode::OpenGeodeIOModelException::test(
+                nb_datasets( components.child( "Surfaces" ) )
+                    == model.nb_surfaces(),
+                "Components/Surfaces should hold every surface" );
+        }
         geode::index_t next_id{ 1 };
         check_assembly_node( root, content.nb_partitions, next_id );
     }
@@ -362,6 +382,117 @@ namespace
         geode::OpenGeodeIOModelException::test( absl::EndsWith( file, ".vti" ),
             "A regular grid block should be written as a .vti partition" );
     }
+
+    /// Parses the XML part of a written VTK file, the raw AppendedData is
+    /// left out
+    pugi::xml_node load_poly_data(
+        pugi::xml_document& document, const std::string& filename )
+    {
+        std::ifstream file{ filename, std::ios::binary };
+        std::string content{ std::istreambuf_iterator< char >{ file },
+            std::istreambuf_iterator< char >{} };
+        const auto appended = content.find( "<AppendedData" );
+        if( appended != std::string::npos )
+        {
+            content.resize( appended );
+            content.append( "</VTKFile>" );
+        }
+        geode::OpenGeodeIOModelException::test(
+            static_cast< bool >(
+                document.load_buffer( content.data(), content.size() ) ),
+            "[TEST] ", filename, " should be a valid XML file" );
+        return document.child( "VTKFile" ).child( "PolyData" );
+    }
+
+    void test_wire()
+    {
+        auto curve = geode::EdgedCurve3D::create();
+        auto curve_builder = geode::EdgedCurveBuilder3D::create( *curve );
+        curve_builder->create_point( geode::Point3D{ { 0, 0, 0 } } );
+        curve_builder->create_point( geode::Point3D{ { 3, 0, 0 } } );
+        curve_builder->create_point( geode::Point3D{ { 3, 4, 0 } } );
+        curve_builder->create_edge( 0, 1 );
+        curve_builder->create_edge( 1, 2 );
+        const std::array< geode::index_t, 1 > corner_vertices{ 1 };
+        auto wire = geode::convert_curve_into_wire( *curve, corner_vertices );
+        geode::WireBuilder builder{ wire };
+        const auto& collection =
+            wire.line_collection( builder.add_line_collection() );
+        builder.set_line_collection_name( collection, "upper" );
+        builder.add_line_in_line_collection(
+            *wire.lines().begin(), collection );
+        const auto nb_components = wire.nb_corners() + wire.nb_lines();
+        check_files(
+            geode::save_wire( wire, "vtpc_wire.vtpc" ), nb_components );
+        VTPCContent content;
+        load_vtpc( "vtpc_wire.vtpc", content );
+        check_assembly( content, wire, nb_components );
+        const auto root = content.assembly.child( "assembly" );
+        const auto components = root.child( "Components" );
+        geode::OpenGeodeIOModelException::test(
+            !components.child( "Surfaces" ) && !components.child( "Blocks" )
+                && !root.child( "SurfaceCollections" )
+                && !root.child( "BlockCollections" ),
+            "A Wire should only have corners and lines" );
+        geode::OpenGeodeIOModelException::test(
+            nb_datasets( root.child( "LineCollections" ).child( "upper" ) )
+                == 1,
+            "Line collection upper should hold its line" );
+        check_model_boundaries( root, wire, [&wire]( const auto& boundary ) {
+            geode::index_t count{ 0 };
+            for( [[maybe_unused]] const auto& item :
+                wire.model_boundary_items( boundary ) )
+            {
+                count++;
+            }
+            return count;
+        } );
+        const auto crs_array = geode::detail::crs_array_name(
+            3, geode::COMPONENT_MESH_3D_CRS_NAME );
+        for( const auto& partitions :
+            content.collection.children( "Partitions" ) )
+        {
+            const auto file =
+                partitions.child( "DataSet" ).attribute( "file" ).as_string();
+            pugi::xml_document document;
+            const auto poly_data = load_poly_data( document, file );
+            geode::OpenGeodeIOModelException::test(
+                static_cast< bool >( poly_data.child( "Piece" )
+                        .child( "PointData" )
+                        .find_child_by_attribute(
+                            "DataArray", "Name", crs_array.c_str() ) ),
+                "[TEST] ", file, " should have the ", crs_array, " array" );
+            geode::OpenGeodeIOModelException::test(
+                geode::detail::read_ascii_string_array(
+                    poly_data.child( "FieldData" )
+                        .find_child_by_attribute( "DataArray", "Name",
+                            geode::to_string( geode::detail::CRS_FIELD_DATA )
+                                .c_str() ) )
+                    == std::vector< std::string >{ crs_array },
+                "[TEST] ", file, " should list ", crs_array,
+                " in its FieldData" );
+        }
+    }
+
+    /// A Wire with only its native coordinates is still written
+    void test_wire_without_crs()
+    {
+        geode::Wire wire;
+        geode::WireBuilder builder{ wire };
+        const auto& corner = wire.corner( builder.add_corner() );
+        builder.corner_mesh_builder( corner )->create_point(
+            geode::Point1D{ { 0 } } );
+        const auto& line = wire.line( builder.add_line() );
+        auto line_builder = builder.line_mesh_builder( line );
+        line_builder->create_point( geode::Point1D{ { 0 } } );
+        line_builder->create_point( geode::Point1D{ { 5 } } );
+        line_builder->create_edge( 0, 1 );
+        builder.add_corner_line_boundary_relationship( corner, line );
+        check_files( geode::save_wire( wire, "vtpc_wire_no_crs.vtpc" ), 2 );
+        VTPCContent content;
+        load_vtpc( "vtpc_wire_no_crs.vtpc", content );
+        check_assembly( content, wire, 2 );
+    }
 } // namespace
 
 int main()
@@ -375,6 +506,8 @@ int main()
         test_section();
         test_node_names();
         test_regular_grid();
+        test_wire();
+        test_wire_without_crs();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;

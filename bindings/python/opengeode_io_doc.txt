@@ -24,13 +24,19 @@ Formats (extensions) by type
   PolygonalSurface3D (dxf, obj, ply, vtp, vtu), TriangulatedSurface3D (smesh,
   stl, vtu), PolyhedralSolid3D, TetrahedralSolid3D and HybridSolid3D (vtu),
   regular grids (vti).
-- Meshes, written: PointSet2D/3D and EdgedCurve2D/3D (vtp); PolygonalSurface3D
-  (obj, ply, vtp, dot); TriangulatedSurface3D (obj, stl, vtp, dot);
-  PolygonalSurface2D (vtp, dot); TriangulatedSurface2D (vtp, dot, triangle,
-  which writes the .node, .ele and .neigh files); the solids (vtu); regular
-  grids (vti). The dot files are Graphviz graphs of the edges of the surface.
-- Models: BRep reads msh and writes msh, gid_msh and vtm; Section reads svg and
-  writes vtm.
+- Meshes, written: PointSet1D/2D/3D and EdgedCurve1D/2D/3D (vtp);
+  PolygonalSurface3D (obj, ply, vtp, dot); TriangulatedSurface3D (obj, stl,
+  vtp, dot); PolygonalSurface2D (vtp, dot); TriangulatedSurface2D (vtp, dot,
+  triangle, which writes the .node, .ele and .neigh files); the solids (vtu);
+  regular grids (vti). The dot files are Graphviz graphs of the edges of the
+  surface.
+- Models: BRep reads msh and writes msh, gid_msh, vtm and vtpc; Section reads
+  svg and writes vtm and vtpc; Wire writes vtm and vtpc, with
+  opengeode.save_wire(wire, "wire.vtm").
+- In the VTK files (vtp, vtu, vtm, vtpc), the points are the coordinates of
+  the active coordinate reference system of the mesh dimension, padded with
+  zeros (the abscissa of a Wire), and every other coordinate reference system
+  is a CRS<d>D_<name> point array (the 3D positions of a Wire).
 - Raster images: RasterImage2D reads bmp, jpg, png, tif and tiff, and writes vti.
 - Time series: a PVD file is loaded onto a BRep with
   opengeode.load_brep_time_series(brep, "file.pvd").

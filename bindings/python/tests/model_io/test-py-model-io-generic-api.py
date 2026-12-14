@@ -67,6 +67,11 @@ def test_extensions():
         "msh" not in opengeode.input_extensions(opengeode.Section),
         "Section should not read msh",
     )
+    for extension in ["vtm", "vtpc", "og_wire"]:
+        check(
+            extension in opengeode.output_extensions(opengeode.Wire),
+            f"Wire should write {extension}",
+        )
 
 
 def test_brep():
@@ -200,6 +205,46 @@ def test_vtm(model, directory, name):
     check(name + "/" in content, "The vtm should reference its folder")
 
 
+def trajectory_wire():
+    curve = opengeode.EdgedCurve3D.create()
+    builder = opengeode.EdgedCurveBuilder3D.create(curve)
+    for point in [[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 4.0, 0.0]]:
+        builder.create_point(opengeode.Point3D(point))
+    builder.create_edge_with_vertices(0, 1)
+    builder.create_edge_with_vertices(1, 2)
+    return opengeode.convert_curve_into_wire(curve, [1])
+
+
+def test_wire(directory):
+    wire = trajectory_wire()
+    check(wire.nb_corners() == 3 and wire.nb_lines() == 2, "Wrong trajectory wire")
+    for extension in ["vtm", "vtpc"]:
+        filename = os.path.join(directory, "wire." + extension)
+        check(opengeode.is_saveable(wire, filename), f"Wire saveable as {extension}")
+        saved = opengeode.save_wire(wire, filename)
+        check(
+            same_path(saved[0]) == same_path(filename),
+            f"{extension} should come first: {saved[0]}",
+        )
+        folder = os.path.join(directory, "wire")
+        components = sorted(os.listdir(folder))
+        check(
+            sorted(same_path(os.path.join(folder, c)) for c in components)
+            == sorted(same_path(path) for path in saved[1:]),
+            "The companion files returned by save_wire are the ones written",
+        )
+        kinds = {c.split("_")[0] for c in components}
+        check(kinds == {"Corner", "Line"}, f"Wrong component kinds: {kinds}")
+        check(len(components) == 5, f"{len(components)} files for 5 components")
+        for component in components:
+            with open(os.path.join(folder, component), "rb") as file:
+                content = file.read()
+            check(
+                b"CRS3D_position_3D" in content,
+                f"{component} should hold the 3D positions",
+            )
+
+
 def test_errors(directory):
     garbage = os.path.join(directory, "garbage.msh")
     with open(garbage, "w") as file:
@@ -227,4 +272,5 @@ if __name__ == "__main__":
     test_section()
     with tempfile.TemporaryDirectory() as directory:
         test_saving(directory)
+        test_wire(directory)
         test_errors(directory)
