@@ -102,6 +102,7 @@ namespace geode
             return { to_string( this->filename() ) };
         }
 
+        template class VTPEdgedCurveOutput< 1 >;
         template class VTPEdgedCurveOutput< 2 >;
         template class VTPEdgedCurveOutput< 3 >;
     } // namespace detail
