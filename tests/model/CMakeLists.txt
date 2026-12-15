@@ -42,21 +42,23 @@ add_geode_test(
         OpenGeode::model
         ${PROJECT_NAME}::model
 )
+# test-vtm and test-vtpc parse the written files with pugixml, also when the
+# tests are built against an installed OpenGeode-IO
+if(NOT TARGET pugixml::pugixml)
+    find_package(pugixml REQUIRED CONFIG)
+endif()
+
 add_geode_test(
     SOURCE "test-vtm.cpp"
     DEPENDENCIES
         OpenGeode::basic
         OpenGeode::mesh
         OpenGeode::model
+        pugixml::pugixml
         ${PROJECT_NAME}::mesh
         ${PROJECT_NAME}::model
     ESSENTIAL
 )
-# test-vtpc parses the written files with pugixml, also when the tests are
-# built against an installed OpenGeode-IO
-if(NOT TARGET pugixml::pugixml)
-    find_package(pugixml REQUIRED CONFIG)
-endif()
 
 add_geode_test(
     SOURCE "test-vtpc.cpp"

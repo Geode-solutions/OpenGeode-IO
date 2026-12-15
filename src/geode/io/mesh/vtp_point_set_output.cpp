@@ -86,6 +86,7 @@ namespace geode
             return { to_string( this->filename() ) };
         }
 
+        template class VTPPointSetOutput< 1 >;
         template class VTPPointSetOutput< 2 >;
         template class VTPPointSetOutput< 3 >;
     } // namespace detail

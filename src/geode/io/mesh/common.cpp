@@ -207,6 +207,9 @@ namespace
 
     void register_point_set_output()
     {
+        geode::PointSetOutputFactory1D::register_creator<
+            geode::detail::VTPPointSetOutput< 1 > >(
+            geode::detail::VTPPointSetOutput< 1 >::extension().data() );
         geode::PointSetOutputFactory2D::register_creator<
             geode::detail::VTPPointSetOutput< 2 > >(
             geode::detail::VTPPointSetOutput< 2 >::extension().data() );
@@ -217,6 +220,9 @@ namespace
 
     void register_edged_curve_output()
     {
+        geode::EdgedCurveOutputFactory1D::register_creator<
+            geode::detail::VTPEdgedCurveOutput< 1 > >(
+            geode::detail::VTPEdgedCurveOutput< 1 >::extension().data() );
         geode::EdgedCurveOutputFactory2D::register_creator<
             geode::detail::VTPEdgedCurveOutput< 2 > >(
             geode::detail::VTPEdgedCurveOutput< 2 >::extension().data() );

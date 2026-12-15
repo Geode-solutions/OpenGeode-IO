@@ -43,14 +43,21 @@
 #include <geode/image/core/raster_image.hpp>
 
 #include <geode/mesh/builder/coordinate_reference_system_manager_builder.hpp>
+#include <geode/mesh/builder/coordinate_reference_system_managers_builder.hpp>
+#include <geode/mesh/builder/edged_curve_builder.hpp>
+#include <geode/mesh/builder/point_set_builder.hpp>
 #include <geode/mesh/builder/polygonal_surface_builder.hpp>
 #include <geode/mesh/builder/triangulated_surface_builder.hpp>
 #include <geode/mesh/core/attribute_coordinate_reference_system.hpp>
 #include <geode/mesh/core/coordinate_reference_system_manager.hpp>
+#include <geode/mesh/core/edged_curve.hpp>
+#include <geode/mesh/core/point_set.hpp>
 #include <geode/mesh/core/polygonal_surface.hpp>
 #include <geode/mesh/core/texture2d.hpp>
 #include <geode/mesh/core/texture_manager.hpp>
 #include <geode/mesh/core/triangulated_surface.hpp>
+#include <geode/mesh/io/edged_curve_output.hpp>
+#include <geode/mesh/io/point_set_output.hpp>
 #include <geode/mesh/io/polygonal_surface_input.hpp>
 #include <geode/mesh/io/polygonal_surface_output.hpp>
 #include <geode/mesh/io/triangulated_surface_output.hpp>
@@ -1248,6 +1255,131 @@ void test_crs_active_without_points()
         "[TEST] The dropped points CRS attribute should be deleted" );
 }
 
+// Reads a Float64 DataArray of a written VTK file from its raw AppendedData
+std::vector< double > read_appended_float64(
+    std::string_view filename, const pugi::xml_node& data_array )
+{
+    std::ifstream file{ geode::to_string( filename ), std::ios::binary };
+    const std::string content{ std::istreambuf_iterator< char >{ file },
+        std::istreambuf_iterator< char >{} };
+    constexpr std::string_view APPENDED{ "<AppendedData encoding=\"raw\">_" };
+    const auto appended = content.find( APPENDED );
+    geode::OpenGeodeIOMeshException::test( appended != std::string::npos,
+        "[TEST] ", filename, " should have raw AppendedData" );
+    geode::OpenGeodeIOMeshException::test(
+        std::string_view{ data_array.attribute( "type" ).value() } == "Float64",
+        "[TEST] DataArray should be Float64" );
+    const auto start = appended + APPENDED.size()
+                       + data_array.attribute( "offset" ).as_ullong();
+    uint64_t nb_bytes{ 0 };
+    content.copy(
+        reinterpret_cast< char* >( &nb_bytes ), sizeof( nb_bytes ), start );
+    std::vector< double > values( nb_bytes / sizeof( double ) );
+    content.copy( reinterpret_cast< char* >( values.data() ), nb_bytes,
+        start + sizeof( nb_bytes ) );
+    return values;
+}
+
+geode::Point3D position_1d( geode::index_t vertex )
+{
+    return geode::Point3D{ { 100. + vertex, 200., -10. * vertex } };
+}
+
+// Registers an active 3D CRS position on a 1D mesh holding vertices at x = 2v
+template < typename Mesh >
+void register_position_1d( Mesh& mesh, geode::index_t nb_vertices )
+{
+    auto& vertex_manager = mesh.vertex_attribute_manager();
+    auto crs_builder = geode::CoordinateReferenceSystemManagersBuilder1D{ mesh }
+                           .coordinate_reference_system_manager_builder3D();
+    crs_builder.register_coordinate_reference_system( "position",
+        std::make_shared< geode::AttributeCoordinateReferenceSystem3D >(
+            vertex_manager, "position" ) );
+    auto& position = crs_builder.coordinate_reference_system( "position" );
+    for( const auto v : geode::Range{ nb_vertices } )
+    {
+        position.set_point( v, position_1d( v ) );
+    }
+    crs_builder.set_active_coordinate_reference_system( "position" );
+}
+
+void check_1d_file( std::string_view filename, geode::index_t nb_vertices )
+{
+    pugi::xml_document document;
+    const auto poly_data = load_vtk_dataset( document, filename, "PolyData" );
+    const auto piece = poly_data.child( "Piece" );
+    geode::OpenGeodeIOMeshException::test(
+        piece.attribute( "NumberOfPoints" ).as_uint() == nb_vertices,
+        "[TEST] Wrong number of points in ", filename );
+    const auto points = read_appended_float64(
+        filename, find_data_array( piece.child( "Points" ), "Points" ) );
+    const auto positions = read_appended_float64( filename,
+        find_data_array( piece.child( "PointData" ), "CRS3D_position" ) );
+    geode::OpenGeodeIOMeshException::test(
+        points.size() == 3 * nb_vertices && positions.size() == 3 * nb_vertices,
+        "[TEST] Points and CRS3D_position should have 3 values per vertex "
+        "in ",
+        filename );
+    for( const auto v : geode::Range{ nb_vertices } )
+    {
+        geode::OpenGeodeIOMeshException::test(
+            geode::Point3D{
+                { points[3 * v], points[3 * v + 1], points[3 * v + 2] } }
+                == geode::Point3D{ { 2. * v, 0, 0 } },
+            "[TEST] Points should be the native coordinates padded with "
+            "zeros in ",
+            filename );
+        geode::OpenGeodeIOMeshException::test(
+            geode::Point3D{ { positions[3 * v], positions[3 * v + 1],
+                positions[3 * v + 2] } }
+                == position_1d( v ),
+            "[TEST] Wrong CRS3D_position value in ", filename );
+    }
+    const auto crs_names =
+        read_field_data( poly_data, geode::detail::CRS_FIELD_DATA );
+    geode::OpenGeodeIOMeshException::test(
+        crs_names == std::vector< std::string >{ "CRS3D_position" },
+        "[TEST] Wrong OpenGeode_CRS FieldData in ", filename, ": ",
+        absl::StrJoin( crs_names, ", " ) );
+    const auto active_names =
+        read_field_data( poly_data, geode::detail::ACTIVE_CRS_FIELD_DATA );
+    geode::OpenGeodeIOMeshException::test(
+        active_names == std::vector< std::string >{ "CRS1D_points" },
+        "[TEST] Wrong OpenGeode_active_CRS FieldData in ", filename, ": ",
+        absl::StrJoin( active_names, ", " ) );
+}
+
+void test_1d_meshes()
+{
+    auto curve = geode::EdgedCurve1D::create();
+    auto curve_builder = geode::EdgedCurveBuilder1D::create( *curve );
+    for( const auto v : geode::Range{ 3 } )
+    {
+        curve_builder->create_point( geode::Point1D{ { 2. * v } } );
+    }
+    curve_builder->create_edge( 0, 1 );
+    curve_builder->create_edge( 1, 2 );
+    register_position_1d( *curve, 3 );
+    geode::save_edged_curve( *curve, "curve1d.vtp" );
+    check_1d_file( "curve1d.vtp", 3 );
+    pugi::xml_document document;
+    const auto piece = load_vtk_dataset( document, "curve1d.vtp", "PolyData" )
+                           .child( "Piece" );
+    geode::OpenGeodeIOMeshException::test(
+        piece.attribute( "NumberOfLines" ).as_uint() == 2,
+        "[TEST] 1D curve should be written with 2 lines" );
+
+    auto point_set = geode::PointSet1D::create();
+    auto point_set_builder = geode::PointSetBuilder1D::create( *point_set );
+    for( const auto v : geode::Range{ 2 } )
+    {
+        point_set_builder->create_point( geode::Point1D{ { 2. * v } } );
+    }
+    register_position_1d( *point_set, 2 );
+    geode::save_point_set( *point_set, "point_set1d.vtp" );
+    check_1d_file( "point_set1d.vtp", 2 );
+}
+
 int main()
 {
     try
@@ -1270,6 +1402,7 @@ int main()
         test_crs_resaved_by_vtk();
         test_crs_array_metadata();
         test_crs_unparseable_name();
+        test_1d_meshes();
 
         std::vector< geode::uuid > first_vertex_attribute_ids;
         std::vector< geode::uuid > first_polygon_attribute_ids;

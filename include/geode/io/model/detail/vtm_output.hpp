@@ -404,7 +404,7 @@ namespace geode
             }
 
         protected:
-            index_t write_corners_lines_surfaces( pugi::xml_node& object )
+            index_t write_corners_lines( pugi::xml_node& object )
             {
                 index_t counter{ 0 };
                 auto corner_block = add_block( object, "corners", counter++ );
@@ -413,6 +413,15 @@ namespace geode
                 auto line_block = add_block( object, "lines", counter++ );
                 this->write_components(
                     this->mesh().lines(), dataset_writer( line_block ) );
+                return counter;
+            }
+
+            index_t write_corners_lines_surfaces( pugi::xml_node& object )
+            {
+                static_assert( dimension >= 2,
+                    "[VTMOutputImpl::write_corners_lines_surfaces] Surfaces "
+                    "are only written in 2D and 3D" );
+                auto counter = write_corners_lines( object );
                 auto surface_block = add_block( object, "surfaces", counter++ );
                 this->write_components(
                     this->mesh().surfaces(), dataset_writer( surface_block ) );

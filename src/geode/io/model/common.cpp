@@ -31,8 +31,10 @@
 
 #include <geode/io/model/detail/vtm_brep_output.hpp>
 #include <geode/io/model/detail/vtm_section_output.hpp>
+#include <geode/io/model/detail/vtm_wire_output.hpp>
 #include <geode/io/model/detail/vtpc_brep_output.hpp>
 #include <geode/io/model/detail/vtpc_section_output.hpp>
+#include <geode/io/model/detail/vtpc_wire_output.hpp>
 #include <geode/io/model/internal/gid_output.hpp>
 #include <geode/io/model/internal/msh_input.hpp>
 #include <geode/io/model/internal/msh_output.hpp>
@@ -78,6 +80,16 @@ namespace
             geode::detail::VTPCSectionOutput >(
             geode::to_string( geode::detail::VTPCSectionOutput::extension() ) );
     }
+
+    void register_wire_output()
+    {
+        geode::WireOutputFactory::register_creator<
+            geode::detail::VTMWireOutput >(
+            geode::to_string( geode::detail::VTMWireOutput::extension() ) );
+        geode::WireOutputFactory::register_creator<
+            geode::detail::VTPCWireOutput >(
+            geode::to_string( geode::detail::VTPCWireOutput::extension() ) );
+    }
 } // namespace
 
 namespace geode
@@ -92,5 +104,6 @@ namespace geode
 
         register_brep_output();
         register_section_output();
+        register_wire_output();
     }
 } // namespace geode
