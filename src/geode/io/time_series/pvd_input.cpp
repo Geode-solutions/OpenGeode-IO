@@ -273,7 +273,7 @@ namespace geode::internal
             return Percentage{ static_cast< double >( nb_existing )
                                / static_cast< double >( files.size() ) };
         }
-        catch( ... )
+        catch( const std::exception& )
         {
             return Percentage{ 0 };
         }
