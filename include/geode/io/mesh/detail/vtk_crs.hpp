@@ -85,13 +85,15 @@ namespace geode
                 std::string{ array_name.substr( NAME_START ) } );
         }
 
-        // Appends a VTK String DataArray in ascii format: each string is
-        // written as its unsigned bytes followed by a 0
+        // Appends a VTK String array in ascii format: each string is written
+        // as its unsigned bytes followed by a 0. Like the VTK XML writer, it
+        // uses an <Array> element: <DataArray> is kept for numeric arrays and
+        // some readers (e.g. vtk.js) reject String arrays stored in it.
         inline void write_ascii_string_array( pugi::xml_node& parent,
             std::string_view name,
             absl::Span< const std::string > values )
         {
-            auto data_array = parent.append_child( "DataArray" );
+            auto data_array = parent.append_child( "Array" );
             data_array.append_attribute( "type" ).set_value( "String" );
             data_array.append_attribute( "Name" ).set_value(
                 std::string{ name }.c_str() );
@@ -138,8 +140,9 @@ namespace geode
             return values;
         }
 
-        // Reads a VTK String DataArray in ascii format written by
-        // write_ascii_string_array. Returns an empty vector on a missing node.
+        // Reads a VTK String array (<Array> or <DataArray> element) in ascii
+        // format written by write_ascii_string_array. Returns an empty vector
+        // on a missing node.
         inline std::vector< std::string > read_ascii_string_array(
             const pugi::xml_node& data_array )
         {

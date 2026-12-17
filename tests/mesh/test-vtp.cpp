@@ -852,7 +852,11 @@ void test_crs_names()
     const std::vector< std::string > values{ "a b", "\xC3\xA9" };
     geode::detail::write_ascii_string_array(
         field_data, geode::detail::CRS_FIELD_DATA, values );
-    const auto data_array = field_data.child( "DataArray" );
+    geode::OpenGeodeIOMeshException::test( !field_data.child( "DataArray" ),
+        "String array should not be written in a DataArray element" );
+    const auto data_array = field_data.child( "Array" );
+    geode::OpenGeodeIOMeshException::test( static_cast< bool >( data_array ),
+        "String array should be written in an Array element" );
     geode::OpenGeodeIOMeshException::test(
         std::string_view{ data_array.attribute( "type" ).value() } == "String"
             && std::string_view{ data_array.attribute( "Name" ).value() }
@@ -860,19 +864,19 @@ void test_crs_names()
             && data_array.attribute( "NumberOfTuples" ).as_uint() == 2
             && std::string_view{ data_array.attribute( "format" ).value() }
                    == "ascii",
-        "String DataArray attributes should be written" );
+        "String Array attributes should be written" );
     geode::OpenGeodeIOMeshException::test(
         absl::StripAsciiWhitespace( data_array.child_value() )
             == "97 32 98 0 195 169 0",
-        "String DataArray should contain unsigned bytes ended by 0, got: ",
+        "String Array should contain unsigned bytes ended by 0, got: ",
         data_array.child_value() );
     geode::OpenGeodeIOMeshException::test(
         geode::detail::read_ascii_string_array( data_array ) == values,
-        "String DataArray should be read back" );
+        "String Array should be read back" );
     geode::OpenGeodeIOMeshException::test(
         geode::detail::read_ascii_string_array( field_data.child( "Missing" ) )
             .empty(),
-        "Missing String DataArray should be read as empty" );
+        "Missing String Array should be read as empty" );
 }
 
 // Parses the XML part of a VTK file, the raw AppendedData is left out
@@ -903,11 +907,17 @@ pugi::xml_node find_data_array(
         "DataArray", "Name", geode::to_string( name ).c_str() );
 }
 
+// String arrays of the FieldData are written in <Array> elements, as the VTK
+// XML writer does: vtk.js rejects String arrays stored in <DataArray>
 std::vector< std::string > read_field_data(
     const pugi::xml_node& dataset, std::string_view name )
 {
+    const auto field_data = dataset.child( "FieldData" );
+    geode::OpenGeodeIOMeshException::test( !find_data_array( field_data, name ),
+        "[TEST] FieldData ", name, " should not be written in a DataArray" );
     return geode::detail::read_ascii_string_array(
-        find_data_array( dataset.child( "FieldData" ), name ) );
+        field_data.find_child_by_attribute(
+            "Array", "Name", geode::to_string( name ).c_str() ) );
 }
 
 void check_crs_array( const pugi::xml_node& point_data, std::string_view name )
@@ -1151,20 +1161,26 @@ void test_crs_resaved_by_vtk()
     }
 }
 
-void test_crs_array_metadata()
+void test_crs_array_metadata( std::string_view element )
 {
-    // FieldData metadata stored in <Array> elements in ascii format
-    const auto surface = load_file( "crs_array_metadata.vtp",
+    // FieldData metadata stored in ascii format in <Array> elements (VTK and
+    // current OpenGeode exports) or in <DataArray> elements (former OpenGeode
+    // exports)
+    const auto surface = load_file(
+        absl::StrCat( "crs_", element, "_metadata.vtp" ),
         absl::StrCat( "<?xml version=\"1.0\"?>\n<VTKFile type=\"PolyData\" "
                       "version=\"1.0\" byte_order=\"LittleEndian\">\n"
-                      "<PolyData>\n<FieldData><Array type=\"String\" "
-                      "Name=\"OpenGeode_CRS\" NumberOfTuples=\"1\" "
-                      "format=\"ascii\">67 82 83 50 68 95 109 97 112 "
-                      "0</Array><Array type=\"String\" "
-                      "Name=\"OpenGeode_active_CRS\" NumberOfTuples=\"1\" "
-                      "format=\"ascii\">67 82 83 51 68 95 117 116 109 "
-                      "0</Array></FieldData>\n<Piece NumberOfPoints=\"4\" "
-                      "NumberOfPolys=\"1\">\n",
+                      "<PolyData>\n<FieldData><",
+            element,
+            " type=\"String\" Name=\"OpenGeode_CRS\" NumberOfTuples=\"1\" "
+            "format=\"ascii\">67 82 83 50 68 95 109 97 112 0</",
+            element, "><", element,
+            " type=\"String\" Name=\"OpenGeode_active_CRS\" "
+            "NumberOfTuples=\"1\" format=\"ascii\">67 82 83 51 68 95 117 116 "
+            "109 0</",
+            element,
+            "></FieldData>\n<Piece NumberOfPoints=\"4\" "
+            "NumberOfPolys=\"1\">\n",
             ascii_points(), ascii_polys( "0 1 2", "3" ),
             "<PointData><DataArray type=\"Float64\" Name=\"CRS2D_map\" "
             "NumberOfComponents=\"3\" format=\"ascii\">0 0 0 1 1 0 2 2 0 3 3 "
@@ -1173,7 +1189,7 @@ void test_crs_array_metadata()
     const auto& manager2D = surface->coordinate_reference_system_manager2D();
     geode::OpenGeodeIOMeshException::test(
         manager2D.coordinate_reference_system_exists( "map" ),
-        "[TEST] map CRS should be read from <Array> metadata" );
+        "[TEST] map CRS should be read from <", element, "> metadata" );
     const auto& map = manager2D.find_coordinate_reference_system( "map" );
     geode::OpenGeodeIOMeshException::test(
         map.point( 3 ) == geode::Point2D{ { 3, 3 } },
@@ -1400,7 +1416,8 @@ int main()
         test_crs_without_metadata();
         test_crs_active_without_points();
         test_crs_resaved_by_vtk();
-        test_crs_array_metadata();
+        test_crs_array_metadata( "Array" );
+        test_crs_array_metadata( "DataArray" );
         test_crs_unparseable_name();
         test_1d_meshes();
 

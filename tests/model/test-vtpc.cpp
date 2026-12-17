@@ -465,7 +465,7 @@ namespace
             geode::OpenGeodeIOModelException::test(
                 geode::detail::read_ascii_string_array(
                     poly_data.child( "FieldData" )
-                        .find_child_by_attribute( "DataArray", "Name",
+                        .find_child_by_attribute( "Array", "Name",
                             geode::to_string( geode::detail::CRS_FIELD_DATA )
                                 .c_str() ) )
                     == std::vector< std::string >{ crs_array },

@@ -265,8 +265,8 @@ namespace
         {
             return geode::detail::read_ascii_string_array(
                 poly_data.child( "FieldData" )
-                    .find_child_by_attribute( "DataArray", "Name",
-                        geode::to_string( name ).c_str() ) );
+                    .find_child_by_attribute(
+                        "Array", "Name", geode::to_string( name ).c_str() ) );
         }
 
         std::string content;
