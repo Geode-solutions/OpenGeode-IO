@@ -557,13 +557,13 @@ void test_crs_export()
         "[TEST] PointData should only have the CRS2D_map 2 array" );
     const auto field_data = grid.child( "FieldData" );
     const auto crs_names = geode::detail::read_ascii_string_array(
-        field_data.find_child_by_attribute( "DataArray", "Name",
+        field_data.find_child_by_attribute( "Array", "Name",
             geode::to_string( geode::detail::CRS_FIELD_DATA ).c_str() ) );
     geode::OpenGeodeIOMeshException::test(
         crs_names == std::vector< std::string >{ "CRS2D_map 2" },
         "[TEST] Wrong OpenGeode_CRS FieldData in VTU file" );
     const auto active_names = geode::detail::read_ascii_string_array(
-        field_data.find_child_by_attribute( "DataArray", "Name",
+        field_data.find_child_by_attribute( "Array", "Name",
             geode::to_string( geode::detail::ACTIVE_CRS_FIELD_DATA )
                 .c_str() ) );
     geode::OpenGeodeIOMeshException::test(
