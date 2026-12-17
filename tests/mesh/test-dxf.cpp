@@ -31,8 +31,10 @@
 #include <vector>
 
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include <geode/basic/assert.hpp>
+#include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/logger_client.hpp>
 #include <geode/basic/logger_manager.hpp>
@@ -201,6 +203,115 @@ namespace
             "Wrong position of vertex 0 in second surface" );
 
         check_surface( *surfaces[2], "OTHER_3C", 3, 1 );
+    }
+
+    std::string dated_tetrahedron( std::string_view layer,
+        std::string_view handle,
+        std::string_view year,
+        std::string_view month )
+    {
+        // Triangles written as quads repeating their first vertex
+        return absl::StrCat( "  0\nPOLYLINE\n  5\n", handle, "\n  8\n", layer,
+            "\n 66\n1\n 70\n64\n 71\n4\n 72\n4\n"
+            "1001\nMINING_YEAR\n1000\n",
+            year, "\n1001\nMINING_MONTH\n1000\n", month,
+            "\n"
+            "  0\nVERTEX\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 70\n192\n"
+            "  0\nVERTEX\n 10\n1.0\n 20\n0.0\n 30\n0.0\n 70\n192\n"
+            "  0\nVERTEX\n 10\n0.0\n 20\n1.0\n 30\n0.0\n 70\n192\n"
+            "  0\nVERTEX\n 10\n0.0\n 20\n0.0\n 30\n1.0\n 70\n192\n"
+            "  0\nVERTEX\n 70\n128\n 71\n2\n 72\n1\n 73\n3\n 74\n2\n"
+            "  0\nVERTEX\n 70\n128\n 71\n1\n 72\n2\n 73\n4\n 74\n1\n"
+            "  0\nVERTEX\n 70\n128\n 71\n2\n 72\n3\n 73\n4\n 74\n2\n"
+            "  0\nVERTEX\n 70\n128\n 71\n3\n 72\n1\n 73\n4\n 74\n3\n"
+            "  0\nSEQEND\n" );
+    }
+
+    void check_polygon_attribute( const geode::PolygonalSurface3D& surface,
+        std::string_view attribute_name,
+        float expected )
+    {
+        const auto& manager = surface.polygon_attribute_manager();
+        const auto ids = manager.attribute_ids_matching_name( attribute_name );
+        geode::OpenGeodeIOMeshException::test( ids && ids->size() == 1,
+            "Surface ", surface.name().value_or( "" ),
+            " should have one polygon attribute named ", attribute_name );
+        const auto attribute = manager.find_generic_attribute( ids->front() );
+        for( const auto polygon : geode::Range{ surface.nb_polygons() } )
+        {
+            geode::OpenGeodeIOMeshException::test(
+                attribute->generic_value( polygon ) == expected, "Wrong ",
+                attribute_name, " on polygon ", polygon, " of ",
+                surface.name().value_or( "" ), ": ",
+                attribute->generic_value( polygon ) );
+        }
+    }
+
+    void test_polyface_extended_data()
+    {
+        const std::string filename{ "polyface_extended_data.dxf" };
+        write_file(
+            filename, absl::StrCat( "  0\nSECTION\n  2\nENTITIES\n",
+                          dated_tetrahedron( "2025 12", "2A", "2025", "12" ),
+                          dated_tetrahedron( "2026 01", "2B", "2026", "1" ),
+                          "  0\nENDSEC\n  0\nEOF\n" ) );
+        const auto surfaces = geode::load_polygonal_surface< 3 >( filename );
+        geode::OpenGeodeIOMeshException::test( surfaces.size() == 2,
+            "Wrong number of dated surfaces: ", surfaces.size() );
+        check_surface( *surfaces[0], "2025 12_2A", 4, 4 );
+        check_surface( *surfaces[1], "2026 01_2B", 4, 4 );
+        for( const auto& surface : surfaces )
+        {
+            for( const auto polygon : geode::Range{ surface->nb_polygons() } )
+            {
+                for( const auto edge : geode::LRange{ 3 } )
+                {
+                    geode::OpenGeodeIOMeshException::test(
+                        surface->polygon_adjacent( { polygon, edge } )
+                            .has_value(),
+                        "Surface ", surface->name().value_or( "" ),
+                        " should be closed" );
+                }
+            }
+        }
+        check_polygon_attribute( *surfaces[0], "MINING_YEAR", 2025 );
+        check_polygon_attribute( *surfaces[0], "MINING_MONTH", 12 );
+        check_polygon_attribute( *surfaces[1], "MINING_YEAR", 2026 );
+        check_polygon_attribute( *surfaces[1], "MINING_MONTH", 1 );
+    }
+
+    void test_polyface_unsupported_extended_data()
+    {
+        const std::string filename{ "polyface_unsupported_extended_data.dxf" };
+        write_file( filename,
+            "  0\nSECTION\n  2\nENTITIES\n  0\nPOLYLINE\n  8\nLAYER\n"
+            " 70\n64\n"
+            "1001\nName\n1000\n12\n"
+            "1001\nDENSITY\n1040\n2.75\n"
+            "1001\nCOUNT\n1071\n100000\n"
+            "1001\nROCK\n1000\nGranite\n"
+            "1001\nINTERVAL\n1070\n1\n1070\n2\n"
+            "1001\nDENSITY\n1040\n3.5\n"
+            "1001\nEMPTY\n"
+            "  0\nVERTEX\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 70\n192\n"
+            "  0\nVERTEX\n 10\n1.0\n 20\n0.0\n 30\n0.0\n 70\n192\n"
+            "  0\nVERTEX\n 10\n0.0\n 20\n1.0\n 30\n0.0\n 70\n192\n"
+            "  0\nVERTEX\n 70\n128\n 71\n1\n 72\n2\n 73\n3\n"
+            "  0\nSEQEND\n  0\nENDSEC\n  0\nEOF\n" );
+        WarningRecorder::start();
+        const auto surface = geode::load_one(
+            geode::load_polygonal_surface< 3 >( filename ), filename );
+        check_surface( *surface, "12", 3, 1 );
+        check_polygon_attribute( *surface, "DENSITY", 2.75 );
+        check_polygon_attribute( *surface, "COUNT", 100000 );
+        const auto nb_attributes =
+            surface->polygon_attribute_manager().attribute_ids().size();
+        geode::OpenGeodeIOMeshException::test( nb_attributes == 2,
+            "Wrong number of polygon attributes: ", nb_attributes );
+        geode::OpenGeodeIOMeshException::test(
+            WarningRecorder::has_warning(
+                "DENSITY (1), EMPTY (1), INTERVAL (1), ROCK (1)" ),
+            "Skipped extended data should be reported" );
     }
 
     void test_3d_faces()
@@ -697,6 +808,8 @@ int main()
     {
         geode::OpenGeodeIOMeshLibrary::initialize();
         test_polyface_surfaces();
+        test_polyface_extended_data();
+        test_polyface_unsupported_extended_data();
         test_3d_faces();
         test_face_and_line();
         test_binary_dxf();

@@ -29,19 +29,24 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
+#include <absl/types/span.h>
 
+#include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/string.hpp>
+#include <geode/basic/variable_attribute.hpp>
 
 #include <geode/geometry/nn_search.hpp>
 #include <geode/geometry/point.hpp>
@@ -64,7 +69,10 @@ namespace
     constexpr int XDATA_APPLICATION_CODE{ 1001 };
     constexpr int XDATA_STRING_CODE{ 1000 };
     constexpr int XDATA_REAL_CODE{ 1040 };
+    constexpr int XDATA_DISTANCE_CODE{ 1041 };
+    constexpr int XDATA_SCALE_CODE{ 1042 };
     constexpr int XDATA_INTEGER_CODE{ 1070 };
+    constexpr int XDATA_LONG_CODE{ 1071 };
     constexpr std::array< std::string_view, 2 > NAME_APPLICATIONS{ "Name",
         "Nom de Galerie" };
 
@@ -80,11 +88,24 @@ namespace
         std::vector< GroupPair > groups;
     };
 
+    struct ExtendedData
+    {
+        std::string application;
+        std::vector< GroupPair > groups;
+    };
+
+    struct PolygonAttribute
+    {
+        std::string name;
+        double value{ 0 };
+    };
+
     struct SurfaceData
     {
         std::string name;
         std::vector< geode::Point3D > points;
         std::vector< std::vector< geode::index_t > > polygons;
+        std::vector< PolygonAttribute > attributes;
         bool colocate{ false };
     };
 
@@ -106,6 +127,39 @@ namespace
         degenerate,
         repeated_vertex
     };
+
+    bool is_xdata_code( int code )
+    {
+        return code >= XDATA_STRING_CODE && code <= XDATA_LONG_CODE;
+    }
+
+    bool is_xdata_value_code( int code )
+    {
+        return code == XDATA_STRING_CODE || code == XDATA_REAL_CODE
+               || code == XDATA_DISTANCE_CODE || code == XDATA_SCALE_CODE
+               || code == XDATA_INTEGER_CODE || code == XDATA_LONG_CODE;
+    }
+
+    bool is_name_application( std::string_view application )
+    {
+        return absl::c_linear_search( NAME_APPLICATIONS, application );
+    }
+
+    std::optional< double > numeric_value( const ExtendedData& data )
+    {
+        if( data.groups.size() != 1
+            || !is_xdata_value_code( data.groups.front().code ) )
+        {
+            return std::nullopt;
+        }
+        double value{ 0 };
+        if( !absl::SimpleAtod( data.groups.front().value, &value )
+            || !std::isfinite( value ) )
+        {
+            return std::nullopt;
+        }
+        return value;
+    }
 
     /*!
      * Removes consecutive duplicates, including the wrap-around
@@ -215,22 +269,34 @@ namespace
             }
             if( !skipped_entities_.empty() )
             {
-                std::vector< std::string > entities;
-                entities.reserve( skipped_entities_.size() );
-                for( const auto& [type, count] : skipped_entities_ )
-                {
-                    entities.push_back(
-                        absl::StrCat( type, " (", count, ")" ) );
-                }
-                std::sort( entities.begin(), entities.end() );
                 geode::Logger::warning(
                     "[DXFInput] Unsupported entities skipped "
                     "in ",
-                    filename_, ": ", absl::StrJoin( entities, ", " ) );
+                    filename_, ": ", joined_counts( skipped_entities_ ) );
+            }
+            if( !skipped_xdata_.empty() )
+            {
+                geode::Logger::warning(
+                    "[DXFInput] Extended data without a single numeric value "
+                    "skipped in ",
+                    filename_, ": ", joined_counts( skipped_xdata_ ) );
             }
         }
 
     private:
+        static std::string joined_counts(
+            const absl::flat_hash_map< std::string, geode::index_t >& counts )
+        {
+            std::vector< std::string > labels;
+            labels.reserve( counts.size() );
+            for( const auto& [label, count] : counts )
+            {
+                labels.push_back( absl::StrCat( label, " (", count, ")" ) );
+            }
+            absl::c_sort( labels );
+            return absl::StrJoin( labels, ", " );
+        }
+
         std::optional< GroupPair > next_pair()
         {
             if( pending_ )
@@ -414,8 +480,7 @@ namespace
             std::string layer{ "0" };
             std::string handle;
             int flag{ 0 };
-            absl::flat_hash_map< std::string, std::string > xdata;
-            std::optional< std::string > application;
+            std::vector< ExtendedData > xdata;
             for( const auto& group : polyline.groups )
             {
                 if( group.code == 8 )
@@ -432,15 +497,11 @@ namespace
                 }
                 else if( group.code == XDATA_APPLICATION_CODE )
                 {
-                    application = group.value;
+                    xdata.push_back( { group.value, {} } );
                 }
-                else if( application
-                         && ( group.code == XDATA_STRING_CODE
-                              || group.code == XDATA_REAL_CODE
-                              || group.code == XDATA_INTEGER_CODE ) )
+                else if( !xdata.empty() && is_xdata_code( group.code ) )
                 {
-                    xdata.try_emplace( application.value(), group.value );
-                    application.reset();
+                    xdata.back().groups.push_back( group );
                 }
             }
             const auto is_polyface = ( flag & POLYFACE_MESH_FLAG ) != 0;
@@ -472,6 +533,10 @@ namespace
             for( auto& face : faces )
             {
                 add_polyface_polygon( surface, std::move( face ) );
+            }
+            if( !surface.polygons.empty() )
+            {
+                add_polygon_attributes( surface, xdata );
             }
             surfaces_.push_back( std::move( surface ) );
         }
@@ -546,18 +611,54 @@ namespace
             surface.polygons.push_back( std::move( face ) );
         }
 
+        void add_polygon_attributes(
+            SurfaceData& surface, absl::Span< const ExtendedData > xdata )
+        {
+            for( const auto& data : xdata )
+            {
+                if( is_name_application( data.application ) )
+                {
+                    continue;
+                }
+                auto name =
+                    geode::internal::decode_unicode_escapes( data.application );
+                const auto value = numeric_value( data );
+                const auto already_read = absl::c_any_of(
+                    surface.attributes, [&name]( const auto& attribute ) {
+                        return attribute.name == name;
+                    } );
+                if( !value || already_read )
+                {
+                    skipped_xdata_[name]++;
+                    continue;
+                }
+                surface.attributes.push_back(
+                    { std::move( name ), value.value() } );
+            }
+        }
+
         static std::string polyline_name(
-            const absl::flat_hash_map< std::string, std::string >& xdata,
+            absl::Span< const ExtendedData > xdata,
             std::string_view layer,
             std::string_view handle )
         {
             for( const auto application : NAME_APPLICATIONS )
             {
-                const auto it = xdata.find( application );
-                if( it != xdata.end() && !it->second.empty() )
+                for( const auto& data : xdata )
                 {
-                    return geode::internal::decode_unicode_escapes(
-                        it->second );
+                    if( data.application != application )
+                    {
+                        continue;
+                    }
+                    const auto group = absl::c_find_if(
+                        data.groups, []( const GroupPair& pair ) {
+                            return is_xdata_value_code( pair.code );
+                        } );
+                    if( group != data.groups.end() && !group->value.empty() )
+                    {
+                        return geode::internal::decode_unicode_escapes(
+                            group->value );
+                    }
                 }
             }
             auto name = geode::internal::decode_unicode_escapes( layer );
@@ -603,8 +704,28 @@ namespace
         std::vector< SurfaceData > surfaces_;
         absl::flat_hash_map< std::string, geode::index_t > layer_surfaces_;
         absl::flat_hash_map< std::string, geode::index_t > skipped_entities_;
+        absl::flat_hash_map< std::string, geode::index_t > skipped_xdata_;
         SkippedFaces skipped_faces_;
     };
+
+    void create_polygon_attribute(
+        const geode::PolygonalSurface3D& surface, const PolygonAttribute& data )
+    {
+        auto& manager = surface.polygon_attribute_manager();
+        geode::AttributeValues< double > values;
+        values.default_value = std::numeric_limits< double >::quiet_NaN();
+        values.no_value = std::numeric_limits< double >::quiet_NaN();
+        const auto attribute_id =
+            manager.create_attribute< geode::VariableAttribute, double >(
+                data.name, values, geode::AttributeProperties{} );
+        const auto attribute =
+            manager.find_attribute< geode::VariableAttribute, double >(
+                attribute_id );
+        for( const auto polygon : geode::Range{ surface.nb_polygons() } )
+        {
+            attribute->set_value( polygon, data.value );
+        }
+    }
 
     std::unique_ptr< geode::PolygonalSurface3D > build_surface(
         SurfaceData& data, const geode::MeshImpl& impl )
@@ -640,6 +761,10 @@ namespace
             }
         }
         builder->compute_polygon_adjacencies();
+        for( const auto& attribute : data.attributes )
+        {
+            create_polygon_attribute( *surface, attribute );
+        }
         return surface;
     }
 } // namespace
