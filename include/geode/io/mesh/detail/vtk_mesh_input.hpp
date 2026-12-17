@@ -242,8 +242,9 @@ namespace geode
                     " which is not a CRS array name: it has been ignored" );
             }
 
-            // Reads a String array of the FieldData, written either by
-            // OpenGeode (<DataArray>) or by VTK (<Array>). Metadata that
+            // Reads a String array of the FieldData, stored either in an
+            // <Array> element (VTK and current OpenGeode exports) or in a
+            // <DataArray> element (former OpenGeode exports). Metadata that
             // cannot be read are ignored with a warning.
             std::vector< std::string > read_string_field_data(
                 const pugi::xml_node& field_data, std::string_view name ) const
@@ -292,7 +293,8 @@ namespace geode
                 {
                     return data;
                 }
-                // VTK XML writer stores FieldData arrays in <Array> elements
+                // VTK XML writer and OpenGeode store String arrays in <Array>
+                // elements
                 return field_data.find_child_by_attribute(
                     "Array", "Name", name_string.c_str() );
             }
