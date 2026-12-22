@@ -29,6 +29,8 @@
 #include <locale>
 #include <string>
 
+#include <geode/basic/progress_logger.hpp>
+
 #include <geode/geometry/point.hpp>
 
 #include <geode/mesh/core/surface_mesh.hpp>
@@ -109,9 +111,14 @@ namespace
             write_group( 0, "SECTION" );
             write_group( 2, "ENTITIES" );
             const auto layer = layer_name( mesh_.name().value_or( "" ) );
+            // Each increment is a cancellation point: a cancelled save leaves
+            // an incomplete file
+            geode::ProgressLogger logger{ geode::Logger::LEVEL::trace,
+                "Writing DXF faces", mesh_.nb_polygons() };
             for( const auto polygon : geode::Range{ mesh_.nb_polygons() } )
             {
                 write_face( polygon, layer );
+                logger.increment();
             }
             write_group( 0, "ENDSEC" );
             write_group( 0, "EOF" );

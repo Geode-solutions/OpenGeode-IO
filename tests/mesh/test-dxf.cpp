@@ -25,19 +25,28 @@
 
 #include <array>
 #include <fstream>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/time/time.h>
 
 #include <geode/basic/assert.hpp>
 #include <geode/basic/attribute_manager.hpp>
 #include <geode/basic/logger.hpp>
 #include <geode/basic/logger_client.hpp>
 #include <geode/basic/logger_manager.hpp>
+#include <geode/basic/progress_logger.hpp>
+#include <geode/basic/progress_logger_client.hpp>
+#include <geode/basic/progress_logger_manager.hpp>
+#include <geode/basic/progress_operation.hpp>
 
 #include <geode/geometry/point.hpp>
 
@@ -800,6 +809,181 @@ namespace
                           "b",
             "a_b", "DEL control character should be replaced" );
     }
+
+    /* Records the progress operations and the failed loggers */
+    class ProgressRecorder : public geode::ProgressLoggerClient
+    {
+    public:
+        static std::vector< geode::ProgressOperation > take_operations()
+        {
+            const std::lock_guard< std::mutex > locking{ mutex() };
+            auto result = std::move( operations() );
+            operations().clear();
+            return result;
+        }
+
+        static std::vector< geode::uuid > take_failed()
+        {
+            const std::lock_guard< std::mutex > locking{ mutex() };
+            auto result = std::move( failed_loggers() );
+            failed_loggers().clear();
+            return result;
+        }
+
+    private:
+        static std::mutex& mutex()
+        {
+            static std::mutex mutex;
+            return mutex;
+        }
+
+        static std::vector< geode::ProgressOperation >& operations()
+        {
+            static std::vector< geode::ProgressOperation > operations;
+            return operations;
+        }
+
+        static std::vector< geode::uuid >& failed_loggers()
+        {
+            static std::vector< geode::uuid > loggers;
+            return loggers;
+        }
+
+        void start( const geode::uuid& /*progress_logger_id*/,
+            geode::Logger::LEVEL /*level*/,
+            const std::string& /*message*/,
+            geode::index_t /*nb_steps*/ ) override
+        {
+        }
+
+        void update( const geode::uuid& /*progress_logger_id*/,
+            geode::Logger::LEVEL /*level*/,
+            geode::index_t /*current_step*/,
+            geode::index_t /*nb_steps*/ ) override
+        {
+        }
+
+        void completed( const geode::uuid& /*progress_logger_id*/,
+            geode::Logger::LEVEL /*level*/ ) override
+        {
+        }
+
+        void failed( const geode::uuid& progress_logger_id,
+            geode::Logger::LEVEL /*level*/ ) override
+        {
+            const std::lock_guard< std::mutex > locking{ mutex() };
+            failed_loggers().push_back( progress_logger_id );
+        }
+
+        void operation_update(
+            const geode::ProgressOperation& operation ) override
+        {
+            const std::lock_guard< std::mutex > locking{ mutex() };
+            operations().push_back( operation );
+        }
+    };
+
+    const geode::ProgressNode* find_logger(
+        const geode::ProgressOperation& operation, std::string_view message )
+    {
+        const auto node = absl::c_find_if(
+            operation.loggers, [&message]( const geode::ProgressNode& node ) {
+                return node.message == message;
+            } );
+        return node == operation.loggers.end() ? nullptr : &*node;
+    }
+
+    constexpr auto TEST_OPERATION = "Test operation";
+    constexpr auto DXF_FACES = "Writing DXF faces";
+
+    /*
+     * Saves under a root opened by the test, as a host would, then checks
+     * that the operation lists the face logger, with one step per polygon,
+     * as a child of the entry logger, that no logger failed and that the
+     * operation completes with fraction 1.
+     */
+    void check_output_progress( const std::function< void() >& save,
+        std::string_view entry_message,
+        geode::index_t nb_polygons )
+    {
+        geode::ProgressLoggerManager::set_operation_refresh_interval(
+            absl::ZeroDuration() );
+        ProgressRecorder::take_operations();
+        ProgressRecorder::take_failed();
+        {
+            geode::ProgressLogger operation{ geode::ProgressLogger::root,
+                geode::Logger::LEVEL::info, TEST_OPERATION, 1 };
+            save();
+            operation.increment();
+        }
+        geode::ProgressLoggerManager::set_operation_refresh_interval(
+            absl::Seconds( 1 ) );
+        const auto operations = ProgressRecorder::take_operations();
+        geode::OpenGeodeIOMeshException::test(
+            ProgressRecorder::take_failed().empty(), "[Test] ", entry_message,
+            " should not end any logger as failed" );
+        std::optional< geode::uuid > operation_id;
+        bool faces_under_entry{ false };
+        for( const auto& operation : operations )
+        {
+            if( operation.status != geode::PROGRESS_STATUS::running
+                || operation.loggers.empty()
+                || operation.loggers.front().message != TEST_OPERATION )
+            {
+                continue;
+            }
+            operation_id = operation.id;
+            const auto* entry = find_logger( operation, entry_message );
+            const auto* faces = find_logger( operation, DXF_FACES );
+            if( entry && faces && faces->parent == entry->id )
+            {
+                geode::OpenGeodeIOMeshException::test(
+                    faces->nb_steps == nb_polygons, "[Test] ", DXF_FACES,
+                    " should have one step per polygon, got ",
+                    faces->nb_steps );
+                faces_under_entry = true;
+            }
+        }
+        geode::OpenGeodeIOMeshException::test(
+            operation_id.has_value(), "[Test] No running test operation" );
+        geode::OpenGeodeIOMeshException::test( faces_under_entry,
+            "[Test] Progress operation should list ", DXF_FACES,
+            " as a child of ", entry_message );
+        const auto completed = absl::c_any_of(
+            operations, [&operation_id]( const auto& operation ) {
+                return operation.id == operation_id.value()
+                       && operation.status == geode::PROGRESS_STATUS::completed
+                       && operation.fraction == 1.;
+            } );
+        geode::OpenGeodeIOMeshException::test( completed,
+            "[Test] Progress operation of ", entry_message,
+            " should complete with fraction 1" );
+    }
+
+    void test_output_progress()
+    {
+        geode::ProgressLoggerManager::register_client(
+            std::make_unique< ProgressRecorder >() );
+        const auto filename =
+            absl::StrCat( geode::DATA_PATH, "galeries_and_cylinder.og_tsf3d" );
+        const auto triangulated = geode::load_one(
+            geode::load_triangulated_surface< 3 >( filename ), filename );
+        check_output_progress(
+            [&triangulated] {
+                geode::save_triangulated_surface(
+                    *triangulated, "progress_triangulated.dxf" );
+            },
+            "Saving TriangulatedSurface3D", triangulated->nb_polygons() );
+        const auto polygonal = geode::load_one(
+            geode::load_polygonal_surface< 3 >( "progress_triangulated.dxf" ),
+            "progress_triangulated.dxf" );
+        check_output_progress(
+            [&polygonal] {
+                geode::save_polygonal_surface(
+                    *polygonal, "progress_polygonal.dxf" );
+            },
+            "Saving PolygonalSurface3D", polygonal->nb_polygons() );
+    }
 } // namespace
 
 int main()
@@ -827,6 +1011,7 @@ int main()
         test_polygonal_output();
         test_polygonal_output_too_many_vertices();
         test_output_layer_names();
+        test_output_progress();
 
         geode::Logger::info( "TEST SUCCESS" );
         return 0;
