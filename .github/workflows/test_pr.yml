@@ -6,7 +6,7 @@ on:
 
 jobs:
   test:
-    uses: Geode-solutions/actions/.github/workflows/cpp-test-pr.yml@master
+    uses: Geode-solutions/actions/.github/workflows/cpp-test-pr.yml@fix/self-reference
     with:
       name: OPENGEODE_IO
       directory: opengeode-io
